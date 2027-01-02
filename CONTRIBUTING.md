@@ -36,11 +36,13 @@ I close a pull request when nobody has answered the review for a couple of weeks
 - **[docs/releasing.md](docs/releasing.md)** says what a change leaves for the changelog and the docs, and how a release is cut.
 - **[docs/guide](docs/guide)** has the pages of the docs, and `docs/hugo/build.sh` builds them.
 
-The website is in `site/`, as plain HTML, CSS and JavaScript, and **[DESIGN.md](DESIGN.md)** has its design. To see it on your computer, with [Node.js](https://nodejs.org) installed:
+The website is in `site/`, as plain HTML, CSS and JavaScript, and **[DESIGN.md](DESIGN.md)** has its design. To see the website and the docs on your computer, run:
 
 ```sh
-npx serve site
+go run ./scripts/serve
 ```
+
+Then open http://localhost:8000. When you save a page of the docs, your browser shows the change. For the website, reload the page.
 
 ## Found a security problem?
 
