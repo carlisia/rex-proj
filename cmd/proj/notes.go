@@ -165,11 +165,11 @@ func logCmd() *cobra.Command {
 				dates := slices.Sorted(maps.Keys(days))
 				slices.Reverse(dates)
 				for i, date := range dates {
-					if i > 0 {
+					if i > 0 || out.screen {
 						out.line(normal, "")
 					}
 					out.day(date)
-					said := 1
+					said := 0
 					for _, d := range days[date] {
 						name(out, &said, d.Project)
 						lines(out, isDone, d.entries)

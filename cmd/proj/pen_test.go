@@ -72,7 +72,7 @@ func TestCommandsOnATerminal(t *testing.T) {
 		want string
 	}{
 		{nextCmd, "work/", "<t>work/P-002 queue</>\n  <m>☐</> Ask about the database\n"},
-		{logCmd, "2 --since 2026-12-30", "<Y>2026-12-30 Wednesday </><y>───────────────────────────────────────────────────────────</>\n\n<t>work/P-002 queue</>\n  <g>✓</> <1>Ruled out Redis.</> It loses jobs.\n    More on that.\n"},
+		{logCmd, "2 --since 2026-12-30", "\n<Y>2026-12-30 Wednesday </><y>───────────────────────────────────────────────────────────</>\n<t>work/P-002 queue</>\n  <g>✓</> <1>Ruled out Redis.</> It loses jobs.\n    More on that.\n"},
 		{standupCmd, "2 --since 2026-12-29", "<t>work/P-002 queue</>\n  <G>Done</>\n  <g>✓</> Began.\n  <g>✓</> Ruled out Redis.\n\n" +
 			"  <M>Next</>\n  <m>☐</> Ask about the database\n\n  <Y>Open questions</>\n  <y>?</> Who pays?\n"},
 		{listCmd, "work/", "<2>STATUS</>            <2>PROJECT</>\n<1>active</>            <1>work/P-002 queue</>\nwaiting           work/P-003 legal\n" +

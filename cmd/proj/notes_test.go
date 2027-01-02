@@ -45,9 +45,9 @@ func TestNotesCommands(t *testing.T) {
 		{"next 3", legal, ""},
 		{"next links", "work/P-004 links\n1. Old step\n", ""},
 		{"next --archived", "work/P-004 links\n1. Old step\n", ""},
-		{"log", "2026-12-30\n\nwork/P-002 queue\n- Ruled out Redis. It loses jobs.\n  More on that.\n\n" +
-			"work/P-004 links\n- Fixed the links\n\n2026-12-29\n\nwork/P-002 queue\n- Began. Yes.\n", ""},
-		{"log --since 2026-12-30 --archived", "2026-12-30\n\nwork/P-004 links\n- Fixed the links\n", ""},
+		{"log", "2026-12-30\nwork/P-002 queue\n- Ruled out Redis. It loses jobs.\n  More on that.\n\n" +
+			"work/P-004 links\n- Fixed the links\n\n2026-12-29\nwork/P-002 queue\n- Began. Yes.\n", ""},
+		{"log --since 2026-12-30 --archived", "2026-12-30\nwork/P-004 links\n- Fixed the links\n", ""},
 		{"log --since 2026-12-31", "", "note: nothing is logged since 2026-12-31\n"},
 		{"log 1", "", "note: nothing is logged yet; /rex-proj-checkpoint writes the log\n"},
 		{"standup --since 2026-12-29 --no-archived", "work/P-002 queue\nDone\n- Began.\n- Ruled out Redis.\n" +
