@@ -1,7 +1,6 @@
 package main
 
 import (
-	"bufio"
 	"cmp"
 	"fmt"
 	"io"
@@ -23,9 +22,9 @@ func nextCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "next [CATEGORY/|NUMBER|WORDS|PATH]",
 		Short: "Show the next steps of your active projects",
-		Long: "Show the next steps of your active projects, or of the ones that match, as they\n" +
-			"are written under \"Do Next\" in the README.md of the checkpoint. Steps that are\n" +
-			"checked off are left out.\n\n" +
+		Long: "Show the next steps of your active projects, or of the ones that match, from\n" +
+			"\"Do Next\" in the README.md of the checkpoint. Steps that are checked off\n" +
+			"are left out.\n\n" +
 			"The projects are the ones that \"proj list\" finds with the same arguments and\n" +
 			"options. Unless you name a project or a status, that is every active project\n" +
 			"that is not archived.",
@@ -53,7 +52,7 @@ func nextCmd() *cobra.Command {
 				}
 			}
 			project.AskForCheckpoints(found)
-			out := bufio.NewWriter(cmd.OutOrStdout())
+			out := penFor(cmd.OutOrStdout())
 			var without []project.Project
 			said := 0
 			for _, p := range found {
@@ -64,14 +63,14 @@ func nextCmd() *cobra.Command {
 				case len(steps) == 0:
 					without = append(without, p)
 				default:
-					title(out, &said, "#", p)
+					name(out, &said, p)
 					lines(out, steps)
 				}
 			}
 			if len(without) > 0 {
 				fmt.Fprintln(notes, "note: no next steps in", text.Inert(someNames(without)))
 			}
-			return out.Flush()
+			return out.all.Flush()
 		},
 	}
 	only.flags(cmd)
@@ -84,9 +83,9 @@ func logCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "log [CATEGORY/|NUMBER|WORDS|PATH]",
 		Short: "Show what got done, by day",
-		Long: "Show what got done, by day with the newest first, as it is written in the log.md\n" +
-			"of each project. It only reads: /rex-proj-checkpoint writes the log, and so\n" +
-			"does \"/rex-proj-vantage write-log\".\n\n" +
+		Long: "Show what got done, by day with the newest first, from the log.md of each\n" +
+			"project. It only reads: /rex-proj-checkpoint writes the log, and so does\n" +
+			"\"/rex-proj-vantage write-log\".\n\n" +
 			"The projects are the ones that \"proj list\" finds with the same arguments and\n" +
 			"options, so the archived ones too. --since monday is the last Monday that is\n" +
 			"over, and that day is shown too.",
@@ -130,19 +129,19 @@ func logCmd() *cobra.Command {
 			}
 			dates := slices.Sorted(maps.Keys(days))
 			slices.Reverse(dates)
-			out := bufio.NewWriter(cmd.OutOrStdout())
+			out := penFor(cmd.OutOrStdout())
 			for i, date := range dates {
 				if i > 0 {
-					fmt.Fprintln(out)
+					out.line(normal, "")
 				}
-				fmt.Fprintln(out, "#", date)
+				out.line(bold, date)
 				said := 1
 				for _, d := range days[date] {
-					title(out, &said, "##", d.Project)
+					name(out, &said, d.Project)
 					lines(out, d.entries)
 				}
 			}
-			return out.Flush()
+			return out.all.Flush()
 		},
 	}
 	only.flags(cmd)
@@ -182,7 +181,7 @@ func standupCmd() *cobra.Command {
 			if err != nil || len(found) == 0 {
 				return orSince(err, args)
 			}
-			out := bufio.NewWriter(cmd.OutOrStdout())
+			out := penFor(cmd.OutOrStdout())
 			said := 0
 			project.AskForLogs(found)
 			for _, p := range found {
@@ -204,13 +203,14 @@ func standupCmd() *cobra.Command {
 				if err := cmp.Or(errNext, errOpen); err != nil {
 					unread(notes, p, err)
 				}
-				title(out, &said, "#", p)
+				name(out, &said, p)
 				for _, part := range []struct {
 					name string
 					has  []string
-				}{{"Done:", did}, {"Next:", next}, {"Open questions:", open}} {
+				}{{"Done", did}, {"Next", next}, {"Open questions", open}} {
 					if len(part.has) > 0 {
-						fmt.Fprintln(out, part.name)
+						out.line(normal, "")
+						out.line(faint, part.name)
 						lines(out, part.has)
 					}
 				}
@@ -218,7 +218,7 @@ func standupCmd() *cobra.Command {
 			if said == 0 {
 				fmt.Fprintln(notes, "note: nothing is logged"+sinceWhen(from))
 			}
-			return out.Flush()
+			return out.all.Flush()
 		},
 	}
 	only.flags(cmd)
@@ -227,18 +227,18 @@ func standupCmd() *cobra.Command {
 	return cmd
 }
 
-// title prints a project's name as a heading, after an empty line for all but the first thing said.
-func title(out io.Writer, said *int, level string, p project.Project) {
+// name prints a project's name, after an empty line for all but the first thing said.
+func name(out pen, said *int, p project.Project) {
 	if *said > 0 {
-		fmt.Fprintln(out)
+		out.line(normal, "")
 	}
 	*said++
-	fmt.Fprintln(out, level, text.Shown(p.FullName()))
+	out.line(title, text.Shown(p.FullName()))
 }
 
-func lines(out io.Writer, all []string) {
-	for _, one := range all {
-		fmt.Fprintln(out, one)
+func lines(out pen, notes []string) {
+	for _, one := range notes {
+		out.note(one)
 	}
 }
 

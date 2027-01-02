@@ -44,33 +44,40 @@ To move, archive or unarchive every project that matches, add `--all`. Ex: `proj
 These only read your notes. They take the same filters as `proj list`, so your morning report for two categories is `proj next --category work,research`:
 
 ```text
-# research/P-001 Postgres as a queue
+research/P-001 Postgres as a queue
 1. Find out if the queue shares the orders database
 2. Add the answer to queue-comparison.md
 
-# work/P-003 Passkey recovery
+work/P-003 Passkey recovery
 1. Ask for a second passkey at the third sign-in
 ```
 
 And this is a `proj standup`:
 
 ```text
-# research/P-001 Postgres as a queue
-Done:
+research/P-001 Postgres as a queue
+
+Done
 - Ruled out Redis.
 - Got the first worker running.
-Next:
+
+Next
 1. Find out if the queue shares the orders database
 2. Add the answer to queue-comparison.md
 
-# work/P-003 Passkey recovery
-Done:
+work/P-003 Passkey recovery
+
+Done
 - Wrote the texts for the second passkey.
-Next:
+
+Next
 1. Ask for a second passkey at the third sign-in
-Open questions:
+
+Open questions
 - Does legal have to approve the texts?
 ```
+
+To paste it somewhere, add `| pbcopy`. It's plain text, so your notes come without the marks of Markdown. In a terminal, they also have colors, unless you set `NO_COLOR=1`.
 
 On a Monday, it starts from Friday. To start from another day, add `--since`, with a weekday or a date like `2026-12-21`.
 

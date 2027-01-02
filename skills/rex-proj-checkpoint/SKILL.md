@@ -181,7 +181,7 @@ Done when every file is written, and `proj record` ran and named no entry that i
 
 ## 5. Read it cold
 
-Reread the files from disk as the cold reader. List every question you would have to ask me before you could continue. Done when each one is answered in the files or listed under Open Questions (in the checklists, for minimal), every decision, failed attempt and instruction in this conversation is in a file or on the Omission Receipt, and every entry of the earlier checkpoint's decisions and standing instructions is still in a file.
+Reread the files from disk as the cold reader. List every question you would have to ask me before you could continue. Done when each one is answered in the files or listed under Open Questions, every decision, failed attempt and instruction in this conversation is in a file or on the Omission Receipt, and every entry of the earlier checkpoint's decisions and standing instructions is still in a file.
 
 ## 6. Reply
 

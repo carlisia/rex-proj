@@ -59,7 +59,7 @@ func categoriesCmd() *cobra.Command {
 				}
 				rows = append(rows, []string{cmp.Or(t.Category, "in no category"), strconv.Itoa(t.Projects), strconv.Itoa(t.Archived), seen})
 			}
-			return columns(cmd.OutOrStdout(), rows)
+			return columns(cmd.OutOrStdout(), rows, nil)
 		},
 	}
 }

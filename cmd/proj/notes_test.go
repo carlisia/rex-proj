@@ -35,7 +35,7 @@ func told(t *testing.T) {
 
 func TestNotesCommands(t *testing.T) {
 	told(t)
-	const queue, legal = "# work/P-002 queue\n1. Ask about the database\n", "# work/P-003 legal\n1. Wait\n"
+	const queue, legal = "work/P-002 queue\n1. Ask about the database\n", "work/P-003 legal\n1. Wait\n"
 	for _, test := range []struct {
 		command, out, notes string
 	}{
@@ -43,15 +43,15 @@ func TestNotesCommands(t *testing.T) {
 		{"next work/", queue, ""},
 		{"next -c work --status active,waiting", queue + "\n" + legal, ""},
 		{"next 3", legal, ""},
-		{"next links", "# work/P-004 links\n1. Old step\n", ""},
-		{"next --archived", "# work/P-004 links\n1. Old step\n", ""},
-		{"log", "# 2026-12-30\n\n## work/P-002 queue\n- **Ruled out Redis.** It loses jobs.\n  More on that.\n\n" +
-			"## work/P-004 links\n- Fixed the links\n\n# 2026-12-29\n\n## work/P-002 queue\n- **Began.** Yes.\n", ""},
-		{"log --since 2026-12-30 --archived", "# 2026-12-30\n\n## work/P-004 links\n- Fixed the links\n", ""},
+		{"next links", "work/P-004 links\n1. Old step\n", ""},
+		{"next --archived", "work/P-004 links\n1. Old step\n", ""},
+		{"log", "2026-12-30\n\nwork/P-002 queue\n- Ruled out Redis. It loses jobs.\n  More on that.\n\n" +
+			"work/P-004 links\n- Fixed the links\n\n2026-12-29\n\nwork/P-002 queue\n- Began. Yes.\n", ""},
+		{"log --since 2026-12-30 --archived", "2026-12-30\n\nwork/P-004 links\n- Fixed the links\n", ""},
 		{"log --since 2026-12-31", "", "note: nothing is logged since 2026-12-31\n"},
 		{"log 1", "", "note: nothing is logged yet; /rex-proj-checkpoint writes the log\n"},
-		{"standup --since 2026-12-29 --no-archived", "# work/P-002 queue\nDone:\n- Began.\n- Ruled out Redis.\n" +
-			"Next:\n1. Ask about the database\nOpen questions:\n- Who pays?\n", ""},
+		{"standup --since 2026-12-29 --no-archived", "work/P-002 queue\n\nDone\n- Began.\n- Ruled out Redis.\n" +
+			"\nNext\n1. Ask about the database\n\nOpen questions\n- Who pays?\n", ""},
 		{"standup --since 2026-12-31", "", "note: nothing is logged since 2026-12-31\n"},
 	} {
 		args := strings.Fields(test.command)
@@ -101,9 +101,9 @@ func TestNextOfAPathAndOfArchivedProjects(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, test := range []struct{ arg, out, notes string }{
-		{filepath.Join(root, "work", "P-003 legal") + "/", "# work/P-003 legal\n1. Wait\n", ""},
-		{filepath.Join(root, "work", "x_Archived", "P-004 links") + "/", "# work/P-004 links\n1. Old step\n", ""},
-		{"", "# garden/P-001 queue\n1. Ask about the database\n\n# work/P-002 queue\n1. Ask about the database\n\n# work/P-003 legal\n1. Wait\n\n# work/P-004 links\n1. Old step\n", "note: no next steps in P-001 x\n"},
+		{filepath.Join(root, "work", "P-003 legal") + "/", "work/P-003 legal\n1. Wait\n", ""},
+		{filepath.Join(root, "work", "x_Archived", "P-004 links") + "/", "work/P-004 links\n1. Old step\n", ""},
+		{"", "garden/P-001 queue\n1. Ask about the database\n\nwork/P-002 queue\n1. Ask about the database\n\nwork/P-003 legal\n1. Wait\n\nwork/P-004 links\n1. Old step\n", "note: no next steps in P-001 x\n"},
 		{"garden/", "", "note: only archived projects match; with --archived they are shown\n"},
 	} {
 		if out, notes, err := ran(nextCmd(), test.arg); err != nil || out != test.out || notes != test.notes {
@@ -150,7 +150,7 @@ func TestStandupSaysOnceWhatItCannotRead(t *testing.T) {
 	w.write(filepath.Join(dir, "README.md"), "---\ncheckpoint: checkpoint\n---\n")
 	w.write(filepath.Join(dir, "log.md"), "#### 2026-12-31\n\n- Did it\n")
 	out, notes, err := ran(standupCmd(), "--since", "2026-12-31")
-	if err != nil || out != "# work/P-002 a\nDone:\n- Did it\n" || strings.Count(notes, "no such file") != 1 {
+	if err != nil || out != "work/P-002 a\n\nDone\n- Did it\n" || strings.Count(notes, "no such file") != 1 {
 		t.Errorf("%q, %q, %v", out, notes, err)
 	}
 }

@@ -26,7 +26,7 @@ func main() {
 		SilenceUsage: true,
 	}
 	root.Version = version()
-	root.SetOut(&plainText{to: os.Stdout})
+	root.SetOut(&plainText{to: os.Stdout, lit: inColor(os.Stdout)})
 	root.SetErr(&plainText{to: os.Stderr})
 	root.SetFlagErrorFunc(func(cmd *cobra.Command, err error) error {
 		return fmt.Errorf("%w\n\n%s takes:\n%s", err, cmd.CommandPath(), strings.TrimRight(cmd.Flags().FlagUsagesWrapped(helpWidth), "\n"))
@@ -83,6 +83,7 @@ func main() {
 // tabs. A NUL, which ends a path for another program, is nothing to a terminal. The name of a folder, a README.md and the error of another program can each have such.
 type plainText struct {
 	to  io.Writer
+	lit bool   // whether a pen may add styles
 	cut []byte // the start of a character that the next Write has the rest of, as a full buffer leaves it
 }
 

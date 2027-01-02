@@ -255,7 +255,7 @@ func workerListCmd() *cobra.Command {
 			for _, w := range workers {
 				rows = append(rows, []string{w.ID, w.State, w.Title, w.Note, ends(w), w.Parent.String()})
 			}
-			return errors.Join(columns(cmd.OutOrStdout(), rows), unread)
+			return errors.Join(columns(cmd.OutOrStdout(), rows, nil), unread)
 		},
 	}
 }

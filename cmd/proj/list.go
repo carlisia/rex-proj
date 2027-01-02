@@ -1,7 +1,6 @@
 package main
 
 import (
-	"bufio"
 	"cmp"
 	"errors"
 	"fmt"
@@ -10,7 +9,6 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/charmbracelet/x/ansi"
 	"github.com/spf13/cobra"
 
 	"github.com/carlisia/rex-proj/internal/board"
@@ -296,39 +294,24 @@ func matching(root string, args, in []string) (found []project.Project, missed, 
 	return nil, nil, noMatch(args, missed)
 }
 
-// table prints projects with an empty line between two categories.
+// table prints projects with an empty line between two categories. The active ones stand out, and the
+// ones that are over stand back.
 func table(to io.Writer, found []project.Project) error {
-	rows := [][]string{{"STATUS", "PROJECT"}}
+	rows, styles := [][]string{{"STATUS", "PROJECT"}}, []style{faint}
 	for i, p := range found {
 		if i > 0 && p.Category != found[i-1].Category {
-			rows = append(rows, []string{""})
+			rows, styles = append(rows, []string{""}), append(styles, normal)
 		}
-		rows = append(rows, []string{standing(p), text.Shown(p.FullName())})
-	}
-	return columns(to, rows)
-}
-
-// columns prints rows as a table, with two spaces between two columns. A column is as wide as its
-// widest cell is on the screen, where a Chinese character takes two places and an accent that
-// follows its letter takes none.
-func columns(to io.Writer, rows [][]string) error {
-	var widths []int
-	for _, row := range rows {
-		for i, cell := range row {
-			if i == len(widths) {
-				widths = append(widths, 0)
-			}
-			widths[i] = max(widths[i], ansi.StringWidth(cell))
+		as := normal
+		switch {
+		case p.Archived(), inColumn(p, []string{project.Done}):
+			as = faint
+		case inColumn(p, []string{project.Active}):
+			as = bold
 		}
+		rows, styles = append(rows, []string{standing(p), text.Shown(p.FullName())}), append(styles, as)
 	}
-	out := bufio.NewWriter(to)
-	for _, row := range rows {
-		for i, cell := range row[:len(row)-1] {
-			fmt.Fprintf(out, "%s%*s", cell, widths[i]-ansi.StringWidth(cell)+2, "")
-		}
-		fmt.Fprintln(out, row[len(row)-1])
-	}
-	return out.Flush()
+	return columns(to, rows, styles)
 }
 
 // standing is a project's status as text to show, which says so when the project is archived.
