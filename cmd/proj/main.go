@@ -27,7 +27,7 @@ func main() {
 	}
 	root.Version = version()
 	root.SetOut(screen(os.Stdout))
-	root.SetErr(&plainText{to: os.Stderr})
+	root.SetErr(screen(os.Stderr))
 	root.SetFlagErrorFunc(func(cmd *cobra.Command, err error) error {
 		return fmt.Errorf("%w\n\n%s takes:\n%s", err, cmd.CommandPath(), strings.TrimRight(cmd.Flags().FlagUsagesWrapped(helpWidth), "\n"))
 	})
@@ -37,7 +37,7 @@ func main() {
 		commands  []*cobra.Command
 	}{
 		{"projects", "Projects:", []*cobra.Command{newCmd(), openCmd(), listCmd(), moveCmd(), archiveCmd(), unarchiveCmd(), categoriesCmd()}},
-		{"notes", "Your notes:", []*cobra.Command{nextCmd(), logCmd(), standupCmd()}},
+		{"notes", "Your notes:", []*cobra.Command{nextCmd(), logCmd(), standupCmd(), questionsCmd()}},
 		{"board", "The board:", []*cobra.Command{boardCmd()}},
 		{"agents", "For agents and scripts:", []*cobra.Command{recordCmd(), checkpointCmd(), workerCmd()}},
 		{"itself", "rex-proj itself:", []*cobra.Command{skillCmd(), updateCmd(), uninstallCmd()}},

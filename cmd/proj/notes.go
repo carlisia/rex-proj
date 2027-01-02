@@ -18,9 +18,10 @@ import (
 const sinceHelp = "only from this day on: today, yesterday, a weekday or a date"
 
 func nextCmd() *cobra.Command {
-	var only filters
-	cmd := &cobra.Command{
-		Use:   "next [CATEGORY/|NUMBER|WORDS|PATH]",
+	return stepsCmd(steps{
+		name: "next", what: "next steps", is: isOpen, of: project.Project.Next,
+		unless: []string{project.Active},
+	}, &cobra.Command{
 		Short: "Show the next steps of your active projects",
 		Long: "Show the next steps of your active projects, or of the ones that match, from\n" +
 			"\"Do Next\" in the README.md of the checkpoint. Steps that are checked off\n" +
@@ -35,13 +36,48 @@ func nextCmd() *cobra.Command {
 			"  proj next --status active,waiting\n\n" +
 			"  # one project, whatever its status\n" +
 			"  proj next 26",
-		ValidArgsFunction: only.complete,
-		RunE: func(cmd *cobra.Command, args []string) error {
+	})
+}
+
+func questionsCmd() *cobra.Command {
+	return stepsCmd(steps{
+		name: "questions", what: "open questions", is: isAsk, of: project.Project.Open,
+		unless: []string{project.Active, project.Waiting}, quiet: true,
+	}, &cobra.Command{
+		Short: "Show the open questions of your projects",
+		Long: "Show the open questions of your active and waiting projects, or of the ones that\n" +
+			"match, from \"Open Questions\" in the checkpoint. Questions that are checked off\n" +
+			"are left out.\n\n" +
+			"The projects are the ones that \"proj list\" finds with the same arguments and\n" +
+			"options. Unless you name a project or a status, that is every active or waiting\n" +
+			"project that is not archived.",
+		Example: "  proj questions\n\n" +
+			"  # one category\n" +
+			"  proj questions --category work\n\n" +
+			"  # one project, whatever its status\n" +
+			"  proj questions 26",
+	})
+}
+
+// steps is what a command shows from one section of each checkpoint.
+type steps struct {
+	name, what string
+	is         sign
+	of         func(project.Project) ([]string, error)
+	unless     []string // the statuses of the projects, unless the user names a project or a status
+	quiet      bool     // whether a project without any is named only if nothing else is shown
+}
+
+func stepsCmd(show steps, cmd *cobra.Command) *cobra.Command {
+	var only filters
+	cmd.Use = show.name + " [CATEGORY/|NUMBER|WORDS|PATH]"
+	cmd.ValidArgsFunction = only.complete
+	cmd.RunE = func(cmd *cobra.Command, args []string) error {
+		return telling(cmd, func(out pen, notes io.Writer) error {
 			all := len(args) == 0 || aCategory(args)
 			if all && len(only.statuses) == 0 && !only.archived {
-				only.statuses = []string{project.Active}
+				only.statuses = show.unless
 			}
-			notes := cmd.ErrOrStderr()
 			found, err := only.projects(notes, args)
 			if err != nil {
 				return err
@@ -52,26 +88,25 @@ func nextCmd() *cobra.Command {
 				}
 			}
 			project.AskForCheckpoints(found)
-			out := penFor(cmd.OutOrStdout())
 			var without []project.Project
 			said := 0
 			for _, p := range found {
-				steps, err := p.Next()
-				switch {
-				case err != nil:
+				has, err := show.of(p)
+				if err != nil {
 					unread(notes, p, err)
-				case len(steps) == 0:
+				} else if len(has) == 0 {
 					without = append(without, p)
-				default:
+				}
+				if len(has) > 0 {
 					name(out, &said, p)
-					lines(out, isOpen, steps)
+					lines(out, show.is, has)
 				}
 			}
-			if len(without) > 0 {
-				fmt.Fprintln(notes, "note: no next steps in", text.Inert(someNames(without)))
+			if len(without) > 0 && (said == 0 || !show.quiet) {
+				fmt.Fprintf(notes, "note: no %s in %s\n", show.what, text.Inert(someNames(without)))
 			}
-			return out.all.Flush()
-		},
+			return nil
+		})
 	}
 	only.flags(cmd)
 	return cmd
@@ -103,45 +138,45 @@ func logCmd() *cobra.Command {
 					return err
 				}
 			}
-			notes := cmd.ErrOrStderr()
-			found, err := only.projects(notes, args)
-			if err != nil || len(found) == 0 {
-				return orSince(err, args)
-			}
-			type done struct {
-				project.Project
-				entries []string
-			}
-			days := map[string][]done{}
-			project.AskForLogs(found)
-			for _, p := range found {
-				logged, err := p.Log(from)
-				if err != nil {
-					unread(notes, p, err)
+			return telling(cmd, func(out pen, notes io.Writer) error {
+				found, err := only.projects(notes, args)
+				if err != nil || len(found) == 0 {
+					return orSince(err, args)
 				}
-				for _, d := range logged {
-					days[d.Date] = append(days[d.Date], done{p, d.Entries})
+				type done struct {
+					project.Project
+					entries []string
 				}
-			}
-			if len(days) == 0 {
-				fmt.Fprintln(notes, "note: nothing is logged"+sinceWhen(from))
+				days := map[string][]done{}
+				project.AskForLogs(found)
+				for _, p := range found {
+					logged, err := p.Log(from)
+					if err != nil {
+						unread(notes, p, err)
+					}
+					for _, d := range logged {
+						days[d.Date] = append(days[d.Date], done{p, d.Entries})
+					}
+				}
+				if len(days) == 0 {
+					fmt.Fprintln(notes, "note: nothing is logged"+sinceWhen(from))
+					return nil
+				}
+				dates := slices.Sorted(maps.Keys(days))
+				slices.Reverse(dates)
+				for i, date := range dates {
+					if i > 0 {
+						out.line(normal, "")
+					}
+					out.day(date)
+					said := 1
+					for _, d := range days[date] {
+						name(out, &said, d.Project)
+						lines(out, isDone, d.entries)
+					}
+				}
 				return nil
-			}
-			dates := slices.Sorted(maps.Keys(days))
-			slices.Reverse(dates)
-			out := penFor(cmd.OutOrStdout())
-			for i, date := range dates {
-				if i > 0 {
-					out.line(normal, "")
-				}
-				out.line(bold, date)
-				said := 1
-				for _, d := range days[date] {
-					name(out, &said, d.Project)
-					lines(out, isDone, d.entries)
-				}
-			}
-			return out.all.Flush()
+			})
 		},
 	}
 	only.flags(cmd)
@@ -176,49 +211,54 @@ func standupCmd() *cobra.Command {
 					return err
 				}
 			}
-			notes := cmd.ErrOrStderr()
-			found, err := only.projects(notes, args)
-			if err != nil || len(found) == 0 {
-				return orSince(err, args)
-			}
-			out := penFor(cmd.OutOrStdout())
-			said := 0
-			project.AskForLogs(found)
-			for _, p := range found {
-				logged, err := p.Log(from)
-				if err != nil {
-					unread(notes, p, err)
+			return telling(cmd, func(out pen, notes io.Writer) error {
+				found, err := only.projects(notes, args)
+				if err != nil || len(found) == 0 {
+					return orSince(err, args)
 				}
-				var did []string
-				for _, d := range slices.Backward(logged) { // the oldest first, as one tells it
-					for _, entry := range d.Entries {
-						did = append(did, "- "+project.Headline(entry))
+				said := 0
+				project.AskForLogs(found)
+				for _, p := range found {
+					logged, err := p.Log(from)
+					if err != nil {
+						unread(notes, p, err)
+					}
+					var did []string
+					for _, d := range slices.Backward(logged) { // the oldest first, as one tells it
+						for _, entry := range d.Entries {
+							did = append(did, "- "+project.Headline(entry))
+						}
+					}
+					if len(did) == 0 {
+						continue
+					}
+					next, errNext := p.Next()
+					open, errOpen := p.Open()
+					if err := cmp.Or(errNext, errOpen); err != nil {
+						unread(notes, p, err)
+					}
+					name(out, &said, p)
+					first := true
+					for _, part := range []struct {
+						name string
+						is   sign
+						has  []string
+					}{{"Done", isDone, did}, {"Next", isOpen, next}, {"Open questions", isAsk, open}} {
+						if len(part.has) > 0 {
+							if !first {
+								out.line(normal, "")
+							}
+							first = false
+							out.label(part.is, part.name)
+							lines(out, part.is, part.has)
+						}
 					}
 				}
-				if len(did) == 0 {
-					continue
+				if said == 0 {
+					fmt.Fprintln(notes, "note: nothing is logged"+sinceWhen(from))
 				}
-				next, errNext := p.Next()
-				open, errOpen := p.Open()
-				if err := cmp.Or(errNext, errOpen); err != nil {
-					unread(notes, p, err)
-				}
-				name(out, &said, p)
-				for _, part := range []struct {
-					name string
-					is   sign
-					has  []string
-				}{{"Done", isDone, did}, {"Next", isOpen, next}, {"Open questions", isAsk, open}} {
-					if len(part.has) > 0 {
-						out.label(part.is, part.name)
-						lines(out, part.is, part.has)
-					}
-				}
-			}
-			if said == 0 {
-				fmt.Fprintln(notes, "note: nothing is logged"+sinceWhen(from))
-			}
-			return out.all.Flush()
+				return nil
+			})
 		},
 	}
 	only.flags(cmd)

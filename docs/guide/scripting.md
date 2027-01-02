@@ -6,7 +6,7 @@ description: Find what you already tried, list what nobody checked, and use proj
 
 `proj list --paths` prints the folder of each project, and your notes in there are plain text. So a script can ask all your projects the same question. With `-0`, each folder ends the way `xargs -0` expects, so spaces in a title are no problem.
 
-For your next steps, your log and your standup, you don't need a script: see [Your notes](commands.md#your-notes).
+For your next steps, your log, your standup and your open questions, you don't need a script: see [Your notes](commands.md#your-notes).
 
 These all work in zsh, bash and fish. The results are from made-up projects.
 

@@ -140,5 +140,5 @@ What got done, by year, month and day, with the newest first. It's always in the
 ## Make it your own
 
 - **Add a part:** write a heading of your own in any of these files. The next checkpoint keeps it.
-- **Keep these headings:** [`proj next`, `proj log` and `proj standup`](commands.md#your-notes) look for them by name, and so do the recipes in [Scripting](scripting.md).
+- **Keep these headings:** [`proj next`, `proj log`, `proj standup` and `proj questions`](commands.md#your-notes) look for them by name, and so do the recipes in [Scripting](scripting.md).
 - **Write one by hand:** you don't need the `/rex-proj-checkpoint` skill. `proj open 26 --fresh` starts a session that reads the project's `README.md` first, whoever wrote it.

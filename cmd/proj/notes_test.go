@@ -50,8 +50,11 @@ func TestNotesCommands(t *testing.T) {
 		{"log --since 2026-12-30 --archived", "2026-12-30\n\nwork/P-004 links\n- Fixed the links\n", ""},
 		{"log --since 2026-12-31", "", "note: nothing is logged since 2026-12-31\n"},
 		{"log 1", "", "note: nothing is logged yet; /rex-proj-checkpoint writes the log\n"},
-		{"standup --since 2026-12-29 --no-archived", "work/P-002 queue\n\nDone\n- Began.\n- Ruled out Redis.\n" +
+		{"standup --since 2026-12-29 --no-archived", "work/P-002 queue\nDone\n- Began.\n- Ruled out Redis.\n" +
 			"\nNext\n1. Ask about the database\n\nOpen questions\n- Who pays?\n", ""},
+		{"questions", "work/P-002 queue\n- Who pays?\n", ""},
+		{"questions 3", "", "note: no open questions in work/P-003 legal\n"},
+		{"questions -c work --status waiting", "", "note: no open questions in work/P-003 legal\n"},
 		{"standup --since 2026-12-31", "", "note: nothing is logged since 2026-12-31\n"},
 	} {
 		args := strings.Fields(test.command)
@@ -59,6 +62,8 @@ func TestNotesCommands(t *testing.T) {
 		switch args[0] {
 		case "log":
 			cmd = logCmd()
+		case "questions":
+			cmd = questionsCmd()
 		case "standup":
 			cmd = standupCmd()
 		}
@@ -150,7 +155,7 @@ func TestStandupSaysOnceWhatItCannotRead(t *testing.T) {
 	w.write(filepath.Join(dir, "README.md"), "---\ncheckpoint: checkpoint\n---\n")
 	w.write(filepath.Join(dir, "log.md"), "#### 2026-12-31\n\n- Did it\n")
 	out, notes, err := ran(standupCmd(), "--since", "2026-12-31")
-	if err != nil || out != "work/P-002 a\n\nDone\n- Did it\n" || strings.Count(notes, "no such file") != 1 {
+	if err != nil || out != "work/P-002 a\nDone\n- Did it\n" || strings.Count(notes, "no such file") != 1 {
 		t.Errorf("%q, %q, %v", out, notes, err)
 	}
 }

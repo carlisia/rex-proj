@@ -40,6 +40,7 @@ To move, archive or unarchive every project that matches, add `--all`. Ex: `proj
 | `proj next`    | Shows the next steps of your active projects.                               |
 | `proj log`     | Shows what got done, by day. `--since monday` starts from there.            |
 | `proj standup` | Shows what you did since the last workday, what's next, and what's still open. |
+| `proj questions` | Shows the open questions of your active and waiting projects. |
 
 These only read your notes. They take the same filters as `proj list`, so your morning report for two categories is `proj next --category work,research`:
 
@@ -56,7 +57,6 @@ And this is a `proj standup`:
 
 ```text
 research/P-001 Postgres as a queue
-
   Done
   ✓ Ruled out Redis.
   ✓ Got the first worker running.
@@ -66,7 +66,6 @@ research/P-001 Postgres as a queue
   ☐ Add the answer to queue-comparison.md
 
 work/P-003 Passkey recovery
-
   Done
   ✓ Wrote the texts for the second passkey.
 
@@ -76,6 +75,8 @@ work/P-003 Passkey recovery
   Open questions
   ? Does legal have to approve the texts?
 ```
+
+`proj standup` only has the projects that you got something done in. For a question in any other project, run `proj questions`.
 
 To paste it somewhere, add `| pbcopy`. Your notes are then plain text, with a dash or a number before each one. To turn the colors off, set `NO_COLOR=1`.
 

@@ -77,14 +77,15 @@ In the way: I need to know if legal has to approve the texts.
 | -------------------------------------- | --------------------------------------------------------------------------------- |
 | `/rex-proj-vantage list`               | Your projects with their status. `list work` and `list what is waiting` work too  |
 | `/rex-proj-vantage next`               | The next steps of your active projects                                            |
+| `/rex-proj-vantage questions`          | The open questions of your active and waiting projects                            |
 | `/rex-proj-vantage log last week`      | What got done last week, from your logs                                           |
 | `/rex-proj-vantage write-log yesterday` | What got done yesterday, added to your logs once you say yes                      |
 | `/rex-proj-vantage standup`            | What you did since the last workday, what's next, and what's in the way           |
 | `/rex-proj-vantage` and a question     | An answer from your notes, as in `/rex-proj-vantage why did we drop Redis`         |
 
-To keep the first five to one category, add its name: `/rex-proj-vantage standup work`.
+To keep the first six to one category, add its name: `/rex-proj-vantage standup work`.
 
-You don't have to type the name of the skill. Claude also uses it when you say "what did I do last week", "what's next", "I need a standup" or "log my day". And it makes, opens, moves or archives a project if you ask for that.
+You don't have to type the name of the skill. Claude also uses it when you say "what did I do last week", "what's next", "what's still open", "I need a standup" or "log my day". And it makes, opens, moves or archives a project if you ask for that.
 
 ## Save a checkpoint
 
@@ -212,7 +213,7 @@ In both skills, the section "What this skill does on your computer" lists every 
 
 Neither of them gives itself any permissions, so Claude asks you before a command whenever your settings say so. That matters most [when your notes have text from other people](files.md#when-your-notes-have-text-from-other-people).
 
-If you don't want to be asked each time, allow only the commands that read your projects: `Bash(proj list *)`, `Bash(proj next *)`, `Bash(proj log *)`, `Bash(proj standup *)` and `Bash(proj categories *)`. Don't allow `Bash(proj *)`, because `proj worker run` starts any command that you put after it.
+If you don't want to be asked each time, allow only the commands that read your projects: `Bash(proj list *)`, `Bash(proj next *)`, `Bash(proj log *)`, `Bash(proj standup *)`, `Bash(proj questions *)` and `Bash(proj categories *)`. Don't allow `Bash(proj *)`, because `proj worker run` starts any command that you put after it.
 
 <details>
 <summary>Why they are in no plugin marketplace</summary>

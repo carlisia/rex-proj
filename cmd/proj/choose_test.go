@@ -184,7 +184,7 @@ func TestAPathToAFileSaysToWriteItsFolder(t *testing.T) {
 		args []string
 	}{
 		"list": {listCmd(), []string{readme}}, "next": {nextCmd(), []string{readme}}, "log": {logCmd(), []string{log}},
-		"standup": {standupCmd(), []string{log}}, "open": {openCmd(), []string{readme}}, "archive": {archiveCmd(), []string{log}},
+		"standup": {standupCmd(), []string{log}}, "questions": {questionsCmd(), []string{readme}}, "open": {openCmd(), []string{readme}}, "archive": {archiveCmd(), []string{log}},
 		"unarchive": {unarchiveCmd(), []string{readme}}, "move": {moveCmd(), []string{readme, "work"}},
 		"record": {recordCmd(), []string{log, "--session", old}}, "unlink": {recordCmd(), []string{log, "--session", "none"}},
 	} {

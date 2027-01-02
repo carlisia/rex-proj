@@ -48,6 +48,8 @@ func TestNotesOnATerminal(t *testing.T) {
 		{"- Long\n  - a second level that goes on", "  ☐ Long\n    - a second level\n      that goes on"},
 		{"- Run\n  ```\n  make a target with a long name\n  ```", "  ☐ Run\n    ```\n    make a target with a long name\n    ```"},
 		{"No item, a paragraph that goes on", "  No item, a paragraph\n  that goes on"},
+		{"- Read [`a.md`](b/a.md) and **[c](https://c.io)** [x]", "  ☐ Read a.md and c\n    (https://c.io) [x]"},
+		{"- Look at the page of rex-proj", "  ☐ Look at the page of\n    rex-proj"},
 		{"  More of the one before", "    More of the one\n    before"},
 	} {
 		var out strings.Builder
@@ -70,8 +72,8 @@ func TestCommandsOnATerminal(t *testing.T) {
 		want string
 	}{
 		{nextCmd, "work/", "<t>work/P-002 queue</>\n  <m>☐</> Ask about the database\n"},
-		{logCmd, "2 --since 2026-12-30", "<1>2026-12-30</>\n\n<t>work/P-002 queue</>\n  <g>✓</> <1>Ruled out Redis.</> It loses jobs.\n    More on that.\n"},
-		{standupCmd, "2 --since 2026-12-29", "<t>work/P-002 queue</>\n\n  <G>Done</>\n  <g>✓</> Began.\n  <g>✓</> Ruled out Redis.\n\n" +
+		{logCmd, "2 --since 2026-12-30", "<Y>2026-12-30 Wednesday </><y>───────────────────────────────────────────────────────────</>\n\n<t>work/P-002 queue</>\n  <g>✓</> <1>Ruled out Redis.</> It loses jobs.\n    More on that.\n"},
+		{standupCmd, "2 --since 2026-12-29", "<t>work/P-002 queue</>\n  <G>Done</>\n  <g>✓</> Began.\n  <g>✓</> Ruled out Redis.\n\n" +
 			"  <M>Next</>\n  <m>☐</> Ask about the database\n\n  <Y>Open questions</>\n  <y>?</> Who pays?\n"},
 		{listCmd, "work/", "<2>STATUS</>            <2>PROJECT</>\n<1>active</>            <1>work/P-002 queue</>\nwaiting           work/P-003 legal\n" +
 			"<2>active, archived</>  <2>work/P-004 links</>\n"},
@@ -88,6 +90,27 @@ func TestCommandsOnATerminal(t *testing.T) {
 			if err := cmd.Execute(); err != nil || out.String() != want {
 				t.Errorf("%s %s: %v\n got %q\nwant %q", cmd.Name(), test.args, err, out.String(), want)
 			}
+		}
+	}
+}
+
+// What a command says beside its answer comes after it, and only a terminal gets a line between them.
+func TestTheNotesComeLast(t *testing.T) {
+	told(t)
+	for _, test := range []struct {
+		screen bool
+		want   string
+	}{
+		{true, "work/P-002 queue\n  ☐ Ask about the\n    database\n\nnote: no next steps in\n      P-001 x\n"},
+		{false, "work/P-002 queue\n1. Ask about the database\nnote: no next steps in P-001 x\n"},
+	} {
+		var all strings.Builder
+		cmd := nextCmd()
+		cmd.SetOut(&plainText{to: &all, screen: test.screen, width: 24})
+		cmd.SetErr(&plainText{to: &all, screen: test.screen, width: 24})
+		cmd.SetArgs(nil)
+		if err := cmd.Execute(); err != nil || all.String() != test.want {
+			t.Errorf("on a terminal %v: %v\n got %q\nwant %q", test.screen, err, all.String(), test.want)
 		}
 	}
 }

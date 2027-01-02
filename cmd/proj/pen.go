@@ -2,12 +2,16 @@ package main
 
 import (
 	"bufio"
+	"cmp"
+	"fmt"
 	"io"
 	"os"
 	"regexp"
 	"strings"
+	"time"
 
 	"github.com/charmbracelet/x/ansi"
+	"github.com/spf13/cobra"
 	"golang.org/x/term"
 )
 
@@ -54,7 +58,7 @@ func penFor(to io.Writer) pen {
 	return pen{all: bufio.NewWriter(to)}
 }
 
-// screen is the standard output for commands, with what it is if it is a terminal. https://no-color.org
+// screen is the output or the errors of the commands, with what it is if it is a terminal. https://no-color.org
 func screen(out *os.File) *plainText {
 	to := &plainText{to: out}
 	if fd := int(out.Fd()); term.IsTerminal(fd) && os.Getenv("TERM") != "dumb" {
@@ -62,6 +66,38 @@ func screen(out *os.File) *plainText {
 		to.width, _, _ = term.GetSize(fd)
 	}
 	return to
+}
+
+// telling has do write to the output of a command, and to its notes for the user. The notes come last, so
+// that they are not between the command and its answer, and on a terminal they stand back.
+func telling(cmd *cobra.Command, do func(out pen, notes io.Writer) error) error {
+	out, aside := penFor(cmd.OutOrStdout()), penFor(cmd.ErrOrStderr())
+	var notes strings.Builder
+	err := do(out, &notes)
+	if out.screen && aside.screen && notes.Len() > 0 && out.all.Buffered() > 0 {
+		out.line(normal, "")
+	}
+	err = cmp.Or(err, out.all.Flush())
+	for note := range strings.Lines(notes.String()) {
+		note = strings.TrimSuffix(note, "\n")
+		if aside.screen {
+			const lead = "note: "
+			note = lead + aside.wrapped(strings.TrimPrefix(note, lead), 0, len(lead))
+		}
+		aside.line(faint, note)
+	}
+	return cmp.Or(err, aside.all.Flush())
+}
+
+// wrapped breaks a line between words where the terminal ends. What goes on is set in by hang columns,
+// beside the before that the caller has on the left of each line.
+func (p pen) wrapped(line string, before, hang int) string {
+	if p.width == 0 {
+		return line
+	}
+	// Wordwrap breaks at each hyphen too, as in a name or an option, but not at this one.
+	line = ansi.Wordwrap(strings.ReplaceAll(line, "-", "\u2011"), max(10, p.width-before-hang), "")
+	return strings.ReplaceAll(strings.ReplaceAll(line, "\u2011", "-"), "\n", "\n"+strings.Repeat(" ", before+hang))
 }
 
 // styled returns text in a style, which the text itself cannot change.
@@ -76,18 +112,29 @@ func (p pen) styled(as style, text string) string {
 // line writes a line. Flush returns the first error.
 func (p pen) line(as style, text string) { _, _ = p.all.WriteString(p.styled(as, text) + "\n") }
 
-// label writes the name of a part of a project's notes, after an empty line.
-func (p pen) label(is sign, text string) {
-	before := "\n"
-	if p.screen {
-		before = "\n  "
+// day writes the date over what got done then. On a terminal it has its weekday and a rule.
+func (p pen) day(date string) {
+	then, err := time.Parse(time.DateOnly, date)
+	if !p.screen || err != nil {
+		p.line(normal, date)
+		return
 	}
-	_, _ = p.all.WriteString(before)
+	text := fmt.Sprintf("%s %s ", date, then.Weekday())
+	_, _ = p.all.WriteString(p.styled("1;"+yellow, text))
+	p.line(yellow, strings.Repeat("─", max(0, min(cmp.Or(p.width, 80), 80)-len(text))))
+}
+
+// label writes the name of a part of a project's notes.
+func (p pen) label(is sign, text string) {
+	if p.screen {
+		_, _ = p.all.WriteString("  ")
+	}
 	p.line("1;"+is.as, text)
 }
 
 var (
 	code = regexp.MustCompile("`([^`]+)`")
+	link = regexp.MustCompile(`\[([^\]\n]+)\]\(([^()\s]+)\)`)
 	item = regexp.MustCompile(`^((?:[-*+]|\d+[.)])[ \t]+)(?:\[ \][ \t]+)?`)
 	hung = regexp.MustCompile(`^[ \t]*(?:(?:[-*+]|(?:\x1b\[\d+m)?[☐✓](?:\x1b\[0m)?|\d+[.)])[ \t]+)?`)
 
@@ -95,11 +142,13 @@ var (
 	marks = regexp.MustCompile("(?m)^[ \t]*```[^`\n]*\n(?s:.*?)(?:^[ \t]*```[ \t]*$|\\z)" +
 		"|" + code.String() +
 		"|\\*\\*((?:`[^`]+`|[^\\s`])(?:(?:`[^`]+`|[^`])*?(?:`[^`]+`|[^\\s`]))?)\\*\\*" +
-		"|^([ \t]*)((?:[-*+]|\\d+[.)])[ \t]+)\\[([ xX])\\][ \t]+")
+		"|^([ \t]*)((?:[-*+]|\\d+[.)])[ \t]+)\\[([ xX])\\][ \t]+" +
+		"|" + link.String())
 )
 
 // unmarked returns a piece of the user's notes without the marks of Markdown: the stars of bold text, the
-// backticks around code, and the box of an open step. A box that is checked off still says so.
+// backticks around code, and the box of an open step. A box that is checked off still says so. A terminal
+// gets the words of a link, and its address only if that is on the web.
 func (p pen) unmarked(note string) string {
 	var out strings.Builder
 	at := 0
@@ -109,7 +158,9 @@ func (p pen) unmarked(note string) string {
 		case m[2] >= 0:
 			out.WriteString(p.styled(cyan, note[m[2]:m[3]]))
 		case m[4] >= 0:
-			out.WriteString(p.styled(bold, code.ReplaceAllString(note[m[4]:m[5]], "$1")))
+			out.WriteString(p.styled(bold, p.linked(code.ReplaceAllString(note[m[4]:m[5]], "$1"))))
+		case m[12] >= 0:
+			out.WriteString(p.styled(normal, p.linked(code.ReplaceAllString(note[m[0]:m[1]], "$1"))))
 		case m[6] < 0:
 			out.WriteString(p.styled(normal, note[m[0]:m[1]]))
 		case p.screen && note[m[10]] == ' ':
@@ -124,6 +175,19 @@ func (p pen) unmarked(note string) string {
 	}
 	out.WriteString(p.styled(normal, note[at:]))
 	return out.String()
+}
+
+func (p pen) linked(text string) string {
+	if !p.screen {
+		return text
+	}
+	return link.ReplaceAllStringFunc(text, func(whole string) string {
+		m := link.FindStringSubmatch(whole)
+		if !strings.Contains(m[2], "://") || m[1] == m[2] {
+			return m[1]
+		}
+		return m[1] + " (" + m[2] + ")"
+	})
 }
 
 // note writes a piece of the user's notes. On a terminal a list item has the sign in place of its mark,
@@ -150,11 +214,9 @@ func (p pen) note(is sign, note string) {
 		if fence {
 			fenced = !fenced
 		}
-		if p.width > 0 && !fence && !fenced {
+		if !fence && !fenced {
 			mark := hung.FindString(line)
-			under := strings.Repeat(" ", ansi.StringWidth(mark))
-			room := max(10, p.width-len(in)-len(under))
-			line = mark + strings.ReplaceAll(ansi.Wordwrap(line[len(mark):], room, ""), "\n", "\n"+in+under)
+			line = mark + p.wrapped(line[len(mark):], len(in), ansi.StringWidth(mark))
 		}
 		_, _ = p.all.WriteString(before + line + "\n")
 	}

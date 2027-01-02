@@ -1,7 +1,7 @@
 ---
 name: rex-proj-vantage
-description: "Find what the user's rex-proj projects hold already, and run `proj` for them. Use when about to propose an approach, a library or a fix: was it tried, ruled out or decided already? Use for 'what did I do yesterday', 'last week', 'what got done' (log); 'what is next', 'what should I work on', 'where was I' (next); 'which projects do I have', 'what is waiting', 'is there a project for this' (list); 'what am I working on' (list and next); 'standup', 'status update', 'what do I say in the daily' (standup); 'log my day' (write-log). Use also when they ask why something was decided or what was never checked, when they ask to make, find, open, move, archive or unarchive a project, and to show a long-running command on the board. It is about the user's projects and days: a Git log, the log of a program, and the next step of the work in this session are other things."
-argument-hint: "[list [WHAT] | log [WHEN] | write-log [WHEN] | standup | next] [category]"
+description: "Find what the user's rex-proj projects hold already, and run `proj` for them. Use when about to propose an approach, a library or a fix: was it tried, ruled out or decided already? Use for 'what did I do yesterday', 'last week', 'what got done' (log); 'what is next', 'what should I work on', 'where was I' (next); 'which projects do I have', 'what is waiting', 'is there a project for this' (list); 'what is still open', 'what am I blocked on' (questions); 'what am I working on' (list and next); 'standup', 'status update', 'what do I say in the daily' (standup); 'log my day' (write-log). Use also when they ask why something was decided or what was never checked, when they ask to make, find, open, move, archive or unarchive a project, and to show a long-running command on the board. It is about the user's projects and days: a Git log, the log of a program, and the next step of the work in this session are other things."
+argument-hint: "[list [WHAT] | log [WHEN] | write-log [WHEN] | standup | next | questions] [category]"
 ---
 
 # rex-proj vantage
@@ -21,7 +21,7 @@ Read this before you install it. Here "you" are the person whose projects these 
 | Command                                          | For                    | Reads or writes                                                                                                  |
 | ------------------------------------------------ | ---------------------- | ---------------------------------------------------------------------------------------------------------------- |
 | `proj list`, `proj categories`                   | any question           | Reads: your projects with their status or their folder, and your categories                                      |
-| `proj next`, `proj log`, `proj standup`          | `next`, `log`, `standup` | Reads: the next steps, what got done and the open questions in your notes                                        |
+| `proj next`, `proj log`, `proj standup`, `proj questions` | `next`, `log`, `standup`, `questions` | Reads: the next steps, what got done and the open questions in your notes                                        |
 | `proj COMMAND --help`, `proj skill show`         | any question           | Reads: the options of a command, and the part of this skill on `write-log` and `standup`                         |
 | `xargs`, `/usr/bin/grep`                         | any question           | Reads: searches the notes of your projects                                                                       |
 | `find`, `/bin/date`, `jq`                        | `write-log`, `standup` | Reads: your sessions of the days you ask about, as said below                                                    |
@@ -53,6 +53,7 @@ The first word picks the job, and a category after it, as in `standup work`, kee
 - **`write-log`**: find out what got done and add it to the log, for today or the time that the user names in any words, as in `write-log yesterday` or `write-log since the 15th`. Run `proj skill show rex-proj-vantage/day`, read all that it prints, and follow "Write the log".
 - **`standup`**: what got done, what is next, and what is in the way. Run `proj skill show rex-proj-vantage/day`, read all that it prints, and follow "Write the standup".
 - **`next`**: show what `proj next` prints, as it is, and name the projects that its note says have no next steps. For one project, as in "where was I with the parser", name it: `proj next parser`.
+- **`questions`**: show what `proj questions` prints, as it is. It has the active and the waiting projects. For one project, name it: `proj questions parser`.
 
 "What am I working on" is both: run `proj list --status active,waiting --no-archived` and `proj next`, and answer with one list that has no project twice: each active project with its next steps, then the ones that wait, then the active ones without steps, by name.
 
@@ -92,6 +93,7 @@ Every checkpoint has the same files and headings:
 | The question | File | Under |
 | --- | --- | --- |
 | What is next, in all active projects? | `proj next` prints it | |
+| What is still open, in all active and waiting projects? | `proj questions` prints it | |
 | Why does this exist, and when is it done? | `README.md` | Why, Objective & Done Criteria |
 | What did the user say to always or never do there? | `README.md` | Standing Instructions |
 | What was decided, and why? | `01-decisions-and-dead-ends.md` | Settled Decisions |

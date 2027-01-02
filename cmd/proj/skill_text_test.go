@@ -25,7 +25,7 @@ var notCommands = []string{
 	"## Standing Instructions", "<<<<<<<", "=======", ">>>>>>>",
 
 	// The jobs of /rex-proj-vantage, with what the user types after them, and the options it explains.
-	"list", "log", "next", "standup", "standup work", "write-log", "log last week", "write-log yesterday", "write-log since the 15th",
+	"list", "log", "next", "questions", "standup", "standup work", "write-log", "log last week", "write-log yesterday", "write-log since the 15th",
 	"--status", "--status active,waiting", "--no-archived", "--category work,research", "--since", "--reuse", "-0",
 	"/rex-proj-checkpoint", "rex-proj-vantage", "status", "finished", "UNTESTED", "ASSUMED", "FILE", "updated:", "gh", "jq",
 }
