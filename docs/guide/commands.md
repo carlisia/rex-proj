@@ -45,11 +45,11 @@ These only read your notes. They take the same filters as `proj list`, so your m
 
 ```text
 research/P-001 Postgres as a queue
-1. Find out if the queue shares the orders database
-2. Add the answer to queue-comparison.md
+  ☐ Find out if the queue shares the orders database
+  ☐ Add the answer to queue-comparison.md
 
 work/P-003 Passkey recovery
-1. Ask for a second passkey at the third sign-in
+  ☐ Ask for a second passkey at the third sign-in
 ```
 
 And this is a `proj standup`:
@@ -57,27 +57,27 @@ And this is a `proj standup`:
 ```text
 research/P-001 Postgres as a queue
 
-Done
-- Ruled out Redis.
-- Got the first worker running.
+  Done
+  ✓ Ruled out Redis.
+  ✓ Got the first worker running.
 
-Next
-1. Find out if the queue shares the orders database
-2. Add the answer to queue-comparison.md
+  Next
+  ☐ Find out if the queue shares the orders database
+  ☐ Add the answer to queue-comparison.md
 
 work/P-003 Passkey recovery
 
-Done
-- Wrote the texts for the second passkey.
+  Done
+  ✓ Wrote the texts for the second passkey.
 
-Next
-1. Ask for a second passkey at the third sign-in
+  Next
+  ☐ Ask for a second passkey at the third sign-in
 
-Open questions
-- Does legal have to approve the texts?
+  Open questions
+  ? Does legal have to approve the texts?
 ```
 
-To paste it somewhere, add `| pbcopy`. It's plain text, so your notes come without the marks of Markdown. In a terminal, they also have colors, unless you set `NO_COLOR=1`.
+To paste it somewhere, add `| pbcopy`. Your notes are then plain text, with a dash or a number before each one. To turn the colors off, set `NO_COLOR=1`.
 
 On a Monday, it starts from Friday. To start from another day, add `--since`, with a weekday or a date like `2026-12-21`.
 

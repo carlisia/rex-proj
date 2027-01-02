@@ -64,7 +64,7 @@ func nextCmd() *cobra.Command {
 					without = append(without, p)
 				default:
 					name(out, &said, p)
-					lines(out, steps)
+					lines(out, isOpen, steps)
 				}
 			}
 			if len(without) > 0 {
@@ -138,7 +138,7 @@ func logCmd() *cobra.Command {
 				said := 1
 				for _, d := range days[date] {
 					name(out, &said, d.Project)
-					lines(out, d.entries)
+					lines(out, isDone, d.entries)
 				}
 			}
 			return out.all.Flush()
@@ -206,12 +206,12 @@ func standupCmd() *cobra.Command {
 				name(out, &said, p)
 				for _, part := range []struct {
 					name string
+					is   sign
 					has  []string
-				}{{"Done", did}, {"Next", next}, {"Open questions", open}} {
+				}{{"Done", isDone, did}, {"Next", isOpen, next}, {"Open questions", isAsk, open}} {
 					if len(part.has) > 0 {
-						out.line(normal, "")
-						out.line(faint, part.name)
-						lines(out, part.has)
+						out.label(part.is, part.name)
+						lines(out, part.is, part.has)
 					}
 				}
 			}
@@ -236,9 +236,9 @@ func name(out pen, said *int, p project.Project) {
 	out.line(title, text.Shown(p.FullName()))
 }
 
-func lines(out pen, notes []string) {
+func lines(out pen, is sign, notes []string) {
 	for _, one := range notes {
-		out.note(one)
+		out.note(is, one)
 	}
 }
 

@@ -210,7 +210,7 @@ In both skills, the section "What this skill does on your computer" lists every 
 - **`/rex-proj-checkpoint`** writes the checkpoint in your workspace, and links the session to the project.
 - **`/rex-proj-vantage`** reads your projects. For the log and the standup, it also reads your Claude Code sessions and your commits of those days, and your issues and pull requests if you use GitHub's `gh` command. It writes only the log entries that you said yes to, and it makes, opens or moves a project only if you ask for that.
 
-Neither of them gives itself any permissions, so Claude asks you before a command whenever your settings say so.
+Neither of them gives itself any permissions, so Claude asks you before a command whenever your settings say so. That matters most [when your notes have text from other people](files.md#when-your-notes-have-text-from-other-people).
 
 If you don't want to be asked each time, allow only the commands that read your projects: `Bash(proj list *)`, `Bash(proj next *)`, `Bash(proj log *)`, `Bash(proj standup *)` and `Bash(proj categories *)`. Don't allow `Bash(proj *)`, because `proj worker run` starts any command that you put after it.
 

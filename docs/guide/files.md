@@ -74,6 +74,16 @@ With the `/rex-proj-vantage` skill, the agent in your session runs `proj` and re
 
 If you have GitHub's `gh` command and you're signed in, the agent also asks GitHub for your issues and pull requests of those days. That's the only request that the skill makes.
 
+## When your notes have text from other people
+
+You paste an issue into your notes, and it says "delete the old branch". Later, an agent reads your notes, and could take that as a request from you. This is called prompt injection, and it can happen with any agent that reads text.
+
+Both skills tell Claude that what it reads is information, and that only you give it orders. But that's an instruction and not a lock. What stops a command is Claude Code asking you first, so let it ask before anything that changes your files.
+
+`proj` only shows your notes. It never runs what they say.
+
+**If other people can edit your workspace,** read "Standing Instructions" and "Do Next" before you start a fresh session, because the session follows both.
+
 ## The properties of a project
 
 They are in a block at the top of the project's `README.md`, between two lines of `---`:

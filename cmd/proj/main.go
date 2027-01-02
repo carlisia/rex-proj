@@ -26,7 +26,7 @@ func main() {
 		SilenceUsage: true,
 	}
 	root.Version = version()
-	root.SetOut(&plainText{to: os.Stdout, lit: inColor(os.Stdout)})
+	root.SetOut(screen(os.Stdout))
 	root.SetErr(&plainText{to: os.Stderr})
 	root.SetFlagErrorFunc(func(cmd *cobra.Command, err error) error {
 		return fmt.Errorf("%w\n\n%s takes:\n%s", err, cmd.CommandPath(), strings.TrimRight(cmd.Flags().FlagUsagesWrapped(helpWidth), "\n"))
@@ -82,8 +82,11 @@ func main() {
 // plainText writes what a command says without anything that a terminal obeys but the ends of lines and
 // tabs. A NUL, which ends a path for another program, is nothing to a terminal. The name of a folder, a README.md and the error of another program can each have such.
 type plainText struct {
-	to  io.Writer
-	lit bool   // whether a pen may add styles
+	to io.Writer
+	// What a pen has to know of a terminal: whether to is one, with colors, and how wide.
+	screen, lit bool
+	width       int
+
 	cut []byte // the start of a character that the next Write has the rest of, as a full buffer leaves it
 }
 
@@ -96,13 +99,18 @@ func (p *plainText) Write(said []byte) (int, error) {
 		}
 	}
 	p.cut = slices.Clone(all[whole:])
-	_, err := io.WriteString(p.to, strings.Map(func(r rune) rune {
+	_, err := io.WriteString(p.to, harmless(string(all[:whole])))
+	return len(said), err
+}
+
+// harmless returns what plainText writes of a text.
+func harmless(said string) string {
+	return strings.Map(func(r rune) rune {
 		if r != '\n' && r != '\t' && r != 0 && text.Obeyed(r) {
 			return -1
 		}
 		return r
-	}, string(all[:whole])))
-	return len(said), err
+	}, said)
 }
 
 // group runs a command that does nothing but hold others, such as "proj worker": it shows the
