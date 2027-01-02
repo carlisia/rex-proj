@@ -1,9 +1,11 @@
 package board
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -176,6 +178,142 @@ func TestQuittingSaysThatItWaits(t *testing.T) {
 		var got lates
 		if c.wait(got.add); !slices.Equal(got, want) {
 			t.Errorf("slow is %v: the caller hears %q, want %q", slow, got, want)
+		}
+	}
+}
+
+// What ended while the footer did not show it is handed on by a board that quits then: ctrl-c quits from
+// a search, a question and the listing of the keys alike. What the footer showed is not said again.
+func TestQuittingHandsOnWhatWasHidden(t *testing.T) {
+	const failed = "/the tab of P-002 Bread stays open: it asks you something"
+	for hidden, key := range map[string]string{"a search": findKey, "the keys": helpKey, "the question about a tab": closeKey, "the question for a title": newKey} {
+		m, r := closeBoard(t)
+		m.opts.Create = func(New) (project.Project, string, error) { return project.Project{}, "", nil }
+		r.save = func(context.Context) error { return errors.New("it asks you something") }
+		m, save := pressed(t, onTab(t, m, "A1"), closeKey).press(saveKey)
+		m = strike(onTab(t, m, "C1"), key)
+		if m.input() == viewInput {
+			t.Fatalf("%s is not up", hidden)
+		}
+		m = update(m, save())
+		read := strike(m, escKey) // which brings the footer back
+		_, quit := m.Update(tea.KeyPressMsg{Code: 'c', Mod: tea.ModCtrl})
+		if quit == nil {
+			t.Fatalf("ctrl-c does not quit from %s", hidden)
+		}
+		// Both have the calls of one board, so the one that quit hands on first.
+		var got lates
+		if m.calls.wait(got.add); !slices.Equal(got, lates{failed}) {
+			t.Errorf("behind %s: the caller hears %q, want %q", hidden, got, failed)
+		}
+		if read.message == "" {
+			t.Fatalf("after %s the footer says nothing", hidden)
+		}
+		got = nil
+		update(read, spinMsg{})
+		if m.calls.wait(got.add); len(got) != 0 {
+			t.Errorf("after %s the footer said it, and the caller hears %q again", hidden, got)
+		}
+	}
+}
+
+// What the footer never showed is handed on, also when another message took its place: the one of the key
+// that ended the search or the question, or a second failure.
+func TestQuittingHandsOnWhatGaveWay(t *testing.T) {
+	const asks = "/the tab of P-002 Bread stays open: it asks you something"
+	errAway := errors.New("no tab")
+	away := "/no tab"
+	for name, tt := range map[string]struct {
+		hide, show []string
+		second     bool // another call fails behind the same search or question
+		want       lates
+	}{
+		"enter in a search":                {[]string{findKey, "shed"}, []string{openKey}, false, lates{asks}},
+		"another key at a question":        {[]string{closeKey}, []string{clearKey}, false, lates{asks}},
+		"two failures behind a search":     {[]string{findKey}, []string{escKey}, true, lates{asks}},
+		"two failures behind a question":   {[]string{closeKey}, []string{escKey}, true, lates{asks}},
+		"two failures, and ctrl-c at once": {[]string{findKey}, nil, true, lates{asks, away}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			m, r := closeBoard(t)
+			r.save = func(context.Context) error { return errors.New("it asks you something") }
+			m, save := pressed(t, onTab(t, m, "A1"), closeKey).press(saveKey)
+			m.opts.Open = func(project.Project, bool) (string, error) { return "", errAway }
+			m, open := onTab(t, m, "B1").press(openKey)
+			m = strike(onTab(t, m, "C1"), tt.hide...)
+			if m = update(m, save()); tt.second {
+				m = update(m, open())
+			} else if one := open().(openedMsg).of; one != nil {
+				m.calls.shown(one)
+			}
+			m = strike(m, tt.show...)
+			if _, quit := m.Update(tea.KeyPressMsg{Code: 'c', Mod: tea.ModCtrl}); quit == nil {
+				t.Fatal("ctrl-c does not quit")
+			}
+			var got lates
+			if m.calls.wait(got.add); !slices.Equal(got, tt.want) {
+				t.Errorf("the footer says %q, and the caller hears %q, want %q", m.message, got, tt.want)
+			}
+		})
+	}
+}
+
+// An error that no key led to covers an outcome, which the footer shows once the error is gone.
+func TestAnOutcomeUnderAnErrorIsToldOnce(t *testing.T) {
+	m, _ := closeBoard(t)
+	m.opts.Open = func(project.Project, bool) (string, error) { return "opened it", nil }
+	m, open := onTab(t, m, "B1").press(openKey)
+	m = update(strike(m, findKey), open())
+	m.cover(errors.New("no look"))
+	under := strike(m, escKey)
+	under = update(under, spinMsg{})
+	if len(under.calls.all) != 1 {
+		t.Fatalf("under %q it counts as told", under.message)
+	}
+	if under = update(strike(under, "j"), spinMsg{}); under.message != "opened it" || len(under.calls.all) != 0 {
+		t.Errorf("the footer says %q, and %d outcomes are left to tell", under.message, len(under.calls.all))
+	}
+}
+
+// A tab that the user called off is no news: a board that quits from a search says nothing of it.
+func TestQuittingLeavesOutWhatWasCalledOff(t *testing.T) {
+	m, r := closeBoard(t)
+	r.save = func(ctx context.Context) error { <-ctx.Done(); return ctx.Err() }
+	m, save := pressed(t, onTab(t, m, "A1"), closeKey).press(saveKey)
+	m = strike(onTab(t, m, "A1"), closeKey, findKey)
+	if m.input() != findInput {
+		t.Fatal("the search is not up")
+	}
+	m = update(m, save())
+	var got lates
+	if m.calls.wait(got.add); len(got) != 0 {
+		t.Errorf("the caller hears %q", got)
+	}
+}
+
+// A project that is made behind the question about a tab is handed on, and one that could not be made
+// is not: the question says so.
+func TestQuittingHandsOnAProjectBehindAQuestion(t *testing.T) {
+	for want, p := range map[string]project.Project{"P-009 x: linked./<nil>": {Name: "P-009 x", Dir: "/w/P-009 x", Session: "s3"}, "": {}} {
+		m, _ := closeBoard(t)
+		m.opts.Create = func(New) (project.Project, string, error) {
+			if p.Dir == "" {
+				return p, "", errors.New("no room")
+			}
+			return p, "P-009 x: linked.", nil
+		}
+		m = pressed(t, onTab(t, m, "C1"), closeKey)
+		m, create := strike(m, newKey).nameKey(tea.KeyPressMsg{Code: tea.KeyEnter})
+		m = update(m, create())
+		if m.input() != aimInput {
+			t.Fatalf("the question about the tab is not back: %d", m.input())
+		}
+		if _, quit := m.Update(tea.KeyPressMsg{Code: 'c', Mod: tea.ModCtrl}); quit == nil {
+			t.Fatal("ctrl-c does not quit")
+		}
+		var got lates
+		if m.calls.wait(got.add); strings.Join(got, "") != want {
+			t.Errorf("the caller hears %q, want %q", got, want)
 		}
 	}
 }

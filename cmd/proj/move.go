@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"io"
 	"strings"
+	"sync"
 
 	"github.com/spf13/cobra"
 
@@ -45,24 +46,24 @@ func moveCmd() *cobra.Command {
 				return noCategory(root)
 			}
 			last := len(args) - 1
-			name := strings.TrimSuffix(args[last], "/")
-			to, known := spelled(root, categories, name)
-			if !known || to == "" {
-				return fmt.Errorf("there is no category %q; there is %s", name, strings.Join(named(categories), ", "))
+			to, err := target(root, named(categories), args[last])
+			if err != nil {
+				return err
 			}
+			open := sync.OnceValues(sessions.OpenSessions)
 			there := func(p project.Project) bool { return all && p.Category == to }
 			return each(cmd, args[:last], all, there, "is in "+to+" already", func(p project.Project) error {
 				if err := p.CanMoveTo(to); err != nil {
 					return err
 				}
-				warnOpen(cmd.ErrOrStderr(), p)
+				warnOpen(cmd.ErrOrStderr(), open, p)
 				now, err := p.MoveTo(to)
 				if err != nil {
 					return err
 				}
 				fmt.Fprintf(cmd.OutOrStdout(), "%s is now %s, in %s\n", p.FullName(), now.FullName(), now.Dir)
 				if _, title, _ := strings.Cut(now.Name, " "); title != "" {
-					if twin, _ := project.Titled(root, title, now.Dir); strings.HasPrefix(twin, to+"/") {
+					if twin, _ := project.Titled(root, title, now.Dir, to); twin != "" {
 						fmt.Fprintf(cmd.ErrOrStderr(), "note: %s has the same title\n", twin)
 					}
 				}
@@ -76,15 +77,15 @@ func moveCmd() *cobra.Command {
 
 // warnOpen says when a project's session is open, because one that writes to the old folder
 // after a move makes that folder again. Outside Rex nothing shows which sessions are open.
-func warnOpen(out io.Writer, p project.Project) {
+func warnOpen(out io.Writer, open look, p project.Project) {
 	if p.Session == "" || !rex.Available() {
 		return
 	}
-	sessions, err := sessions.OpenSessions()
+	sessions, err := open()
 	if err != nil {
-		fmt.Fprintf(out, "note: cannot tell whether its session is open: %v\n", err)
-	} else if _, open := sessions[p.Session]; open {
-		fmt.Fprintln(out, "Its session is open and keeps the old folder: tell it the new one.")
+		fmt.Fprintf(out, "note: cannot tell whether the session of %s is open: %v\n", p.FullName(), err)
+	} else if _, isOpen := sessions[p.Session]; isOpen {
+		fmt.Fprintf(out, "The session of %s is open and keeps the old folder: tell it the new one.\n", p.FullName())
 	}
 }
 
@@ -93,6 +94,10 @@ func completeMove(cmd *cobra.Command, args []string, typed string) ([]string, co
 	if len(args) == 0 {
 		return completeProject(cmd, args, typed)
 	}
+	return completeCategory(cmd, args, typed)
+}
+
+func completeCategory(*cobra.Command, []string, string) ([]string, cobra.ShellCompDirective) {
 	var offers []string
 	if root, err := project.Root(); err == nil {
 		categories, _ := project.Categories(root)

@@ -52,15 +52,15 @@ func updateCmd() *cobra.Command {
 
 		SuggestFor: []string{"upgrade"},
 
-		Short: "Update rex-proj and its checkpoint skill to the latest release",
-		Long: "Update rex-proj to the latest release, and the checkpoint skill with it.\n\n" +
+		Short: "Update rex-proj and its skills to the latest release",
+		Long: "Update rex-proj to the latest release, and its skills with it.\n\n" +
 			"The release comes from GitHub, which rex-proj contacts for this command alone.\n" +
 			"It takes the place of the program only once it has matched its checksum and has\n" +
 			"started, so a run that fails or is stopped leaves the program as it was. A board\n" +
 			"that is open goes on as it is until you open it again.\n\n" +
 			"A program that was built from a checkout, that is newer than the latest release\n" +
 			"or that a package manager installed is left alone.\n\n" +
-			"The skill is updated also when the program is not. If it may have changes of\n" +
+			"A skill is updated also when the program is not. If it may have changes of\n" +
 			"yours, the text that was there is kept beside it. A skill that is not installed,\n" +
 			"or that rex-proj did not install, is left as it is.",
 		Args: takes(cobra.NoArgs),
@@ -88,13 +88,13 @@ func update(ctx context.Context, out io.Writer, dryRun bool) error {
 	now := cmp.Or(version(), "of no known version")
 	if program.manager != "" {
 		fmt.Fprintf(out, "left alone: %s belongs to %s; update it there\n", program.file, program.manager)
-		return updateSkill(ctx, out, program.file, dryRun)
+		return updateSkills(ctx, out, program.file, dryRun)
 	}
 	if !isRelease(now) {
 		fmt.Fprintf(out, "left alone: %s is %s, which is no release\n", program.file, now)
 		fmt.Fprintf(out, "to update it, pull in the checkout that it was built from, and run there: go build -o %s ./cmd/proj\n", quoted(program.file))
 		fmt.Fprintf(out, "to have the latest release in its place: %s\n", howToInstall)
-		return updateSkill(ctx, out, program.file, dryRun)
+		return updateSkills(ctx, out, program.file, dryRun)
 	}
 
 	latest, err := latestRelease(ctx)
@@ -107,18 +107,18 @@ func update(ctx context.Context, out io.Writer, dryRun bool) error {
 		} else {
 			fmt.Fprintf(out, "left alone: %s is %s, and the latest release is %s\n", program.file, now, latest)
 		}
-		return updateSkill(ctx, out, program.file, dryRun)
+		return updateSkills(ctx, out, program.file, dryRun)
 	}
 	if dryRun {
 		fmt.Fprintf(out, "would update: %s from %s to %s\n", program.file, now, latest)
-		return updateSkill(ctx, out, "", dryRun)
+		return updateSkills(ctx, out, "", dryRun)
 	}
 	fmt.Fprintf(out, "updating to %s, which has to be downloaded first\n", latest)
 	if err := program.replace(ctx, latest); err != nil {
 		return asBefore(ctx, program, now, err)
 	}
 	fmt.Fprintf(out, "updated: %s from %s to %s\n", program.file, now, latest)
-	return updateSkill(ctx, out, program.file, dryRun)
+	return updateSkills(ctx, out, program.file, dryRun)
 }
 
 // asBefore is the error of an update that left the program as it was.
@@ -344,53 +344,73 @@ func runProj(ctx context.Context, file string, args ...string) (string, error) {
 	return out.String(), nil
 }
 
-// updateSkill has a program install the skill that is built into it, in the place of one that
-// some rex-proj installed. What that one holds is kept in a file beside it when the user can have
-// changed it. With no program, which a dry run has when it is still to come, it says what can be
-// known.
-func updateSkill(ctx context.Context, out io.Writer, file string, dryRun bool) error {
-	s, err := findSkill()
+// updateSkills updates each skill that is installed, and says how to install one that is not. A
+// skill that cannot be updated does not stop the other.
+func updateSkills(ctx context.Context, out io.Writer, file string, dryRun bool) error {
+	all, err := findSkills()
 	if err != nil {
 		return err
 	}
-	switch s.state {
-	case skillMissing:
-		fmt.Fprintln(out, "the /rex-proj-checkpoint skill is not installed; to install it: proj skill setup")
-		return nil
-	case skillForeign:
-		fmt.Fprintln(out, "the /rex-proj-checkpoint skill is left alone, since rex-proj did not install it:", s.what)
+	var failed error
+	var missing []string
+	for _, s := range all {
+		if s.state == skillMissing {
+			missing = append(missing, s.name)
+			continue
+		}
+		failed = errors.Join(failed, s.update(ctx, out, file, dryRun))
+	}
+	switch len(missing) {
+	case 0:
+	case 1:
+		fmt.Fprintf(out, "the /%s skill is not installed; to install it: proj skill setup %[1]s\n", missing[0])
+	default:
+		fmt.Fprintf(out, "the skills /%s are not installed; to install them: proj skill setup\n", strings.Join(missing, " and /"))
+	}
+	return failed
+}
+
+// update has a program install the skill that is built into it, in the place of one that some
+// rex-proj installed. What that one holds is kept in a file beside it when the user can have
+// changed it. With no program, which a dry run has when it is still to come, it says what can be
+// known.
+func (s installedSkill) update(ctx context.Context, out io.Writer, file string, dryRun bool) error {
+	if s.state == skillForeign {
+		fmt.Fprintf(out, "the /%s skill is left alone, since rex-proj did not install it: %s\n", s.name, s.what)
 		return nil
 	}
 	failed := func(err error) error {
-		return fmt.Errorf("the /rex-proj-checkpoint skill was not updated: %w; to update it: proj skill setup", err)
+		return fmt.Errorf("the /%s skill was not updated: %w; to update it: proj skill setup %[1]s", s.name, err)
 	}
 	if s.state == skillUnreadable {
 		return failed(errors.New(s.what))
 	}
 	if file == "" {
-		fmt.Fprintln(out, "would update the /rex-proj-checkpoint skill if the new rex-proj has another:", s.dir)
+		fmt.Fprintf(out, "would update the /%s skill if the new rex-proj has another: %s\n", s.name, s.dir)
 		return nil
 	}
-	state, err := runProj(ctx, file, "skill", "status")
+	status, err := runProj(ctx, file, "skill", "status")
 	if err != nil {
 		return failed(err)
 	}
-	if strings.HasPrefix(state, skillCurrent) {
-		fmt.Fprintln(out, "the /rex-proj-checkpoint skill is up to date:", s.dir)
-		return nil
+	for line := range strings.Lines(status) {
+		if said := strings.Fields(line); len(said) > 1 && said[0] == skillCurrent && said[1] == s.name {
+			fmt.Fprintf(out, "the /%s skill is up to date: %s\n", s.name, s.dir)
+			return nil
+		}
 	}
 	if dryRun {
-		fmt.Fprintln(out, "would update the /rex-proj-checkpoint skill:", s.dir)
+		fmt.Fprintf(out, "would update the /%s skill: %s\n", s.name, s.dir)
 		return nil
 	}
 	// Here too, and not by the setup below alone: what that prints is not shown.
 	if err := s.keepChanges(out); err != nil {
 		return failed(err)
 	}
-	if _, err := runProj(ctx, file, "skill", "setup"); err != nil {
+	if _, err := runProj(ctx, file, "skill", "setup", s.name); err != nil {
 		return failed(err)
 	}
-	fmt.Fprintln(out, "updated the /rex-proj-checkpoint skill:", s.dir)
+	fmt.Fprintf(out, "updated the /%s skill: %s\n", s.name, s.dir)
 	return nil
 }
 
@@ -406,7 +426,7 @@ func (s installedSkill) keepChanges(out io.Writer) error {
 	if err != nil {
 		return err
 	}
-	fmt.Fprintln(out, "the /rex-proj-checkpoint skill may have changes of yours; as it was, it is kept in", kept)
+	fmt.Fprintf(out, "the /%s skill may have changes of yours; as it was, it is kept in %s\n", s.name, kept)
 	return nil
 }
 

@@ -19,8 +19,8 @@ import (
 )
 
 func listCmd() *cobra.Command {
-	var archived, noArchived, paths, null bool
-	var in, statuses []string
+	var paths, null bool
+	var only filters
 	cmd := &cobra.Command{
 		Use:   "list [CATEGORY/|NUMBER|WORDS|PATH]",
 		Short: "List the projects, or the ones that match",
@@ -46,76 +46,19 @@ func listCmd() *cobra.Command {
 			"  # the archived ones alone\n" +
 			"  proj list --archived\n\n" +
 			"  proj list --paths -0 | xargs -0 du -sh",
-		ValidArgsFunction: func(_ *cobra.Command, args []string, typed string) ([]string, cobra.ShellCompDirective) {
-			return completeList(in, func(p project.Project) bool {
-				return (!noArchived || !p.Archived()) && (!archived || p.Archived()) && (len(statuses) == 0 || inColumn(p, statuses))
-			}, args, typed)
-		},
+		ValidArgsFunction: only.complete,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			out, notes := cmd.OutOrStdout(), cmd.ErrOrStderr()
 			if null && !paths {
 				return errors.New("-0 is for the paths of the projects, so write --paths too")
 			}
-			for _, status := range statuses {
-				if !slices.Contains(board.Columns(), strings.ToLower(status)) {
-					return fmt.Errorf("there is no status %q; there is %s", status, strings.Join(board.Columns(), ", "))
-				}
-			}
-			root, err := project.Root()
-			if err != nil {
-				return err
-			}
-			if len(in) > 0 {
-				categories, err := project.Categories(root)
-				if err != nil {
-					return err
-				}
-				for i, name := range in {
-					if in[i], err = existing(root, named(categories), name); err != nil {
-						return err
-					}
-				}
-			}
-			if paths && len(statuses) == 0 { // no README.md says the path
+			if paths && len(only.statuses) == 0 { // no README.md says the path
 				project.WaitForCloud(false)
 				defer project.WaitForCloud(true)
 			}
-			found, missed, err := matching(root, args, in)
-			if err != nil {
+			found, err := only.projects(notes, args)
+			if err != nil || len(found) == 0 {
 				return err
-			}
-			if missed != nil {
-				fmt.Fprintln(notes, "note: projects can be missing here:", text.Inert(missed.Error()))
-			}
-			if len(found) == 0 {
-				return none(notes, root, args, in)
-			}
-			if archived || noArchived {
-				found = slices.DeleteFunc(found, func(p project.Project) bool { return p.Archived() == noArchived })
-				if len(found) == 0 && archived {
-					fmt.Fprintln(notes, "note: no project that matches is archived; without --archived they are listed")
-				} else if len(found) == 0 {
-					fmt.Fprintln(notes, "note: only archived projects match; without --no-archived they are listed")
-				}
-				if len(found) == 0 {
-					return nil
-				}
-			}
-			if len(statuses) > 0 {
-				found = slices.DeleteFunc(found, func(p project.Project) bool {
-					err := p.Away
-					if err == nil && p.Status == "" { // also one whose README.md cannot be read
-						_, err = project.Load(p.Dir)
-					}
-					if err != nil {
-						fmt.Fprintf(notes, "note: %s is left out, because its status is not known: %s\n", text.Inert(p.FullName()), text.Inert(err.Error()))
-					}
-					return err != nil || !inColumn(p, statuses)
-				})
-				if len(found) == 0 {
-					fmt.Fprintln(notes, "note: no project that matches has the status", strings.ToLower(strings.Join(statuses, ", ")))
-					return nil
-				}
 			}
 			if paths {
 				end := "\n"
@@ -155,18 +98,102 @@ func listCmd() *cobra.Command {
 			return table(out, found)
 		},
 	}
-	cmd.Flags().StringSliceVarP(&in, "category", "c", nil, "list the projects of these categories alone, as in work,research")
-	_ = cmd.RegisterFlagCompletionFunc("category", func(cmd *cobra.Command, _ []string, typed string) ([]string, cobra.ShellCompDirective) {
-		return completeMove(cmd, []string{""}, typed)
-	})
-	cmd.Flags().StringSliceVar(&statuses, "status", nil, "list the projects of these columns of the board alone, as in active,waiting")
-	_ = cmd.RegisterFlagCompletionFunc("status", cobra.FixedCompletions(board.Columns(), cobra.ShellCompDirectiveNoFileComp))
-	cmd.Flags().BoolVar(&noArchived, "no-archived", false, "leave the archived projects out")
-	cmd.Flags().BoolVar(&archived, "archived", false, "list the archived projects alone")
-	cmd.MarkFlagsMutuallyExclusive("no-archived", "archived")
+	only.flags(cmd)
 	cmd.Flags().BoolVar(&paths, "paths", false, "print the path of each folder instead, one on a line")
 	cmd.Flags().BoolVarP(&null, "null", "0", false, "with --paths, end each path with a NUL instead")
 	return cmd
+}
+
+// filters are the options that say which projects a command is about, beside its arguments.
+type filters struct {
+	in, statuses         []string
+	archived, noArchived bool
+}
+
+func (f *filters) flags(cmd *cobra.Command) {
+	cmd.Flags().StringSliceVarP(&f.in, "category", "c", nil, "only the projects of these categories, as in work,research")
+	_ = cmd.RegisterFlagCompletionFunc("category", completeCategory)
+	cmd.Flags().StringSliceVar(&f.statuses, "status", nil, "only the projects of these columns of the board, as in active,waiting")
+	_ = cmd.RegisterFlagCompletionFunc("status", cobra.FixedCompletions(board.Columns(), cobra.ShellCompDirectiveNoFileComp))
+	cmd.Flags().BoolVar(&f.noArchived, "no-archived", false, "leave the archived projects out")
+	cmd.Flags().BoolVar(&f.archived, "archived", false, "only the archived projects")
+	cmd.MarkFlagsMutuallyExclusive("no-archived", "archived")
+}
+
+// projects returns the projects that match the arguments and the filters. When there are none and that is
+// no error, notes has why.
+func (f *filters) projects(notes io.Writer, args []string) ([]project.Project, error) {
+	if err := cmp.Or(several("status", "active,waiting", f.statuses), several("category", "work,research", f.in)); err != nil {
+		return nil, err
+	}
+	for _, status := range f.statuses {
+		if !slices.Contains(board.Columns(), strings.ToLower(status)) {
+			return nil, fmt.Errorf("there is no status %q; there is %s", status, strings.Join(board.Columns(), ", "))
+		}
+	}
+	root, err := project.Root()
+	if err != nil {
+		return nil, err
+	}
+	if len(f.in) > 0 {
+		categories, err := project.Categories(root)
+		if err != nil {
+			return nil, err
+		}
+		for i, name := range f.in {
+			if f.in[i], err = existing(root, named(categories), name); err != nil {
+				return nil, err
+			}
+		}
+	}
+	found, missed, err := matching(root, args, f.in)
+	if err != nil {
+		return nil, err
+	}
+	if missed != nil {
+		fmt.Fprintln(notes, "note: projects can be missing here:", text.Inert(missed.Error()))
+	}
+	if len(found) == 0 {
+		return nil, none(notes, root, args, f.in)
+	}
+	if f.archived || f.noArchived {
+		found = slices.DeleteFunc(found, func(p project.Project) bool { return p.Archived() == f.noArchived })
+		if len(found) == 0 && f.archived {
+			fmt.Fprintln(notes, "note: no project that matches is archived; without --archived they are listed")
+		} else if len(found) == 0 {
+			fmt.Fprintln(notes, "note: only archived projects match; without --no-archived they are listed")
+		}
+		if len(found) == 0 {
+			return nil, nil
+		}
+	}
+	if len(f.statuses) > 0 {
+		found = slices.DeleteFunc(found, func(p project.Project) bool {
+			err := p.Away
+			if err == nil && p.Status == "" { // also one whose README.md cannot be read
+				_, err = project.Load(p.Dir)
+			}
+			if err != nil {
+				fmt.Fprintf(notes, "note: %s is left out, because its status is not known: %s\n", text.Inert(p.FullName()), text.Inert(err.Error()))
+			}
+			return err != nil || !inColumn(p, f.statuses)
+		})
+		if len(found) == 0 {
+			fmt.Fprintln(notes, "note: no project that matches has the status", strings.ToLower(strings.Join(f.statuses, ", ")))
+		}
+	}
+	return found, nil
+}
+
+// several takes the spaces off around the names that an option was given. A comma with nothing after it is
+// what the shell leaves of "active, waiting" without quotes, and is an error with an example.
+func several(option, example string, names []string) error {
+	for i, name := range names {
+		if names[i] = strings.TrimSpace(name); names[i] == "" && i > 0 {
+			return fmt.Errorf("--%s ends at its comma; write the names without a space between them, as in %s", option, example)
+		}
+	}
+	return nil
 }
 
 // inColumn reports whether the board has a project in one of these columns, as the user types them.
@@ -200,10 +227,10 @@ func listsCategory(name string) string {
 	return fmt.Sprintf("%q is a category, so run: proj list --category %s", name, quoted(name))
 }
 
-// completeList offers the categories, as "work/", and then those of the projects that completeProject
-// offers that are wanted. With --category it offers no project of another one, and no category.
-func completeList(in []string, wanted func(project.Project) bool, args []string, typed string) ([]string, cobra.ShellCompDirective) {
-	if len(in) == 0 && isPath(typed) {
+// complete offers the categories, as "work/", and then those of the projects that completeProject
+// offers that the filters leave. With --category it offers no project of another one, and no category.
+func (f *filters) complete(_ *cobra.Command, args []string, typed string) ([]string, cobra.ShellCompDirective) {
+	if len(f.in) == 0 && isPath(typed) {
 		return nil, cobra.ShellCompDirectiveDefault
 	}
 	root, err := project.Root()
@@ -213,15 +240,17 @@ func completeList(in []string, wanted func(project.Project) bool, args []string,
 	categories, _ := project.Categories(root)
 	categories = named(categories)
 	var among []string
-	for _, name := range in {
+	for _, name := range f.in {
 		category, err := existing(root, categories, name)
 		if err != nil {
 			return nil, cobra.ShellCompDirectiveNoFileComp
 		}
 		among = append(among, category)
 	}
-	offers, how := completeAmong(wanted, args, typed, among...)
-	if len(args) > 0 || strings.Contains(typed, "/") || len(in) > 0 {
+	offers, how := completeAmong(func(p project.Project) bool {
+		return (!f.noArchived || !p.Archived()) && (!f.archived || p.Archived()) && (len(f.statuses) == 0 || inColumn(p, f.statuses))
+	}, args, typed, among...)
+	if len(args) > 0 || strings.Contains(typed, "/") || len(f.in) > 0 {
 		return offers, how
 	}
 	var names []string
@@ -231,8 +260,11 @@ func completeList(in []string, wanted func(project.Project) bool, args []string,
 	return append(names, offers...), how
 }
 
-// aCategory reports whether the arguments are a category and nothing more, such as "work/".
-func aCategory(args []string) bool { return len(args) == 1 && strings.HasSuffix(args[0], "/") }
+// aCategory reports whether the arguments are a category and nothing more, such as "work/". The path of
+// a project can end in a slash too.
+func aCategory(args []string) bool {
+	return len(args) == 1 && strings.HasSuffix(args[0], "/") && strings.Count(args[0], "/") == 1 && !isPath(args[0])
+}
 
 // matching returns the projects that "proj open" finds with these arguments, or those of them in some
 // categories, where no argument is a path whatever the current folder has under that name. missed is as
@@ -266,23 +298,14 @@ func matching(root string, args, in []string) (found []project.Project, missed, 
 
 // table prints projects with an empty line between two categories.
 func table(to io.Writer, found []project.Project) error {
-	out := bufio.NewWriter(to)
-	const heading = "STATUS"
-	width := len(heading)
-	for _, p := range found {
-		width = max(width, ansi.StringWidth(standing(p)))
-	}
-	line := func(status, name string) {
-		fmt.Fprintf(out, "%s%*s  %s\n", status, width-ansi.StringWidth(status), "", name)
-	}
-	line(heading, "PROJECT")
+	rows := [][]string{{"STATUS", "PROJECT"}}
 	for i, p := range found {
 		if i > 0 && p.Category != found[i-1].Category {
-			fmt.Fprintln(out)
+			rows = append(rows, []string{""})
 		}
-		line(standing(p), text.Shown(p.FullName()))
+		rows = append(rows, []string{standing(p), text.Shown(p.FullName())})
 	}
-	return out.Flush()
+	return columns(to, rows)
 }
 
 // columns prints rows as a table, with two spaces between two columns. A column is as wide as its

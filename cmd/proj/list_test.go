@@ -65,7 +65,6 @@ func TestList(t *testing.T) {
 		want string
 	}{
 		"all, after one category":  {"research", nil, archivedToo},
-		"all, after all of them":   {project.All, nil, archivedToo},
 		"without the archived":     {"research", []string{"--no-archived"}, all},
 		"the archived ones":        {"research", []string{"--archived"}, "STATUS          PROJECT\ndone, archived  research/P-002 old glaze\n\narchived        side projects/P-004 loom\n"},
 		"the archived ones there":  {"research", []string{"--archived", "-c", "side projects"}, "STATUS    PROJECT\narchived  side projects/P-004 loom\n"},
@@ -76,7 +75,6 @@ func TestList(t *testing.T) {
 		"two categories":           {"personal", []string{"-c", "side projects,personal", "--no-archived"}, "STATUS  PROJECT\n-       personal/P-026 shed\n\n-       side projects/P-021 Nvim plugins\n"},
 		"a word in two":            {"personal", []string{"-c", "personal,research", "26"}, "STATUS  PROJECT\n-       personal/P-026 shed\n\n-       research/P-026 kiln\n"},
 		"a number":                 {"research", []string{"26"}, "STATUS  PROJECT\n-       personal/P-026 shed\n\n-       research/P-026 kiln\n"},
-		"a number, after all":      {project.All, []string{"P-026"}, "STATUS  PROJECT\n-       personal/P-026 shed\n\n-       research/P-026 kiln\n"},
 		"a number and a word":      {"research", []string{"21", "config"}, "STATUS  PROJECT\n-       research/P-021 Nvim config\n"},
 		"a number in one":          {"research", []string{"side projects/21"}, "STATUS  PROJECT\n-       side projects/P-021 Nvim plugins\n"},
 		"a full name":              {"research", []string{"side projects/P-021 Nvim plugins"}, "STATUS  PROJECT\n-       side projects/P-021 Nvim plugins\n"},
@@ -114,10 +112,7 @@ func TestListThatCannotBeWritten(t *testing.T) {
 
 func TestListOfACategory(t *testing.T) {
 	shelves(t, "research")
-	if out, notes, err := projList(t, "-c", "nowhere"); err == nil || out != "" || !strings.Contains(notes, `there is no category "nowhere"; there is empty, personal, research, side projects`) {
-		t.Errorf("one that is not there: %v, %q, %q", err, out, notes)
-	}
-	if out, notes, err := projList(t, "-c", "personal,nowhere"); err == nil || out != "" || !strings.Contains(notes, `there is no category "nowhere"`) {
+	if out, notes, err := projList(t, "-c", "personal,nowhere"); err == nil || out != "" || !strings.Contains(notes, `there is no category "nowhere"; there is empty, personal, research, side projects`) {
 		t.Errorf("one of two that is not there: %v, %q, %q", err, out, notes)
 	}
 	for _, arg := range []string{"--category=empty", "empty/", "Empty/"} {
@@ -556,5 +551,33 @@ func TestListOfACategoryWhereThereIsNone(t *testing.T) {
 		if _, notes, err := projList(t, path); err == nil || !strings.Contains(notes, "no such file or directory") {
 			t.Errorf("the path %s: %v, %q", path, err, notes)
 		}
+	}
+}
+
+// Several names are typed with a space after the comma too. Without quotes the shell then ends the option there.
+func TestSeveralNamesWithSpaces(t *testing.T) {
+	shelves(t, "research")
+	for _, option := range []string{"--category", "--status"} {
+		names := map[string]string{"--category": "personal,research", "--status": "active,waiting"}[option]
+		example := map[string]string{"--category": "work,research", "--status": "active,waiting"}[option]
+		want, _, _ := projList(t, option, names)
+		if out, notes, err := projList(t, option, strings.Replace(names, ",", ", ", 1)); err != nil || out != want {
+			t.Errorf("%s in quotes: %v, %q, %q; want %q", option, err, out, notes, want)
+		}
+		first, second, _ := strings.Cut(names, ",")
+		if out, notes, err := projList(t, option, first+",", second); err == nil || out != "" || !strings.Contains(notes, option+" ends at its comma; write the names without a space between them, as in "+example) {
+			t.Errorf("%s without quotes: %v, %q, %q", option, err, out, notes)
+		}
+	}
+}
+
+// A category with a space in its name has to be one word for the shell.
+func TestACategoryWithASpaceWithoutQuotes(t *testing.T) {
+	shelves(t, "research")
+	if out, notes, err := projList(t, "side", "projects/21"); err == nil || out != "" || !strings.Contains(notes, "put it in quotes: 'side projects/21'") {
+		t.Errorf("%v, %q, %q", err, out, notes)
+	}
+	if _, notes, err := projList(t, "side", "projects/none"); err == nil || strings.Contains(notes, "quotes") {
+		t.Errorf("one that quotes do not find either: %v, %q", err, notes)
 	}
 }

@@ -4,7 +4,7 @@ weight: 4
 description: What each command is for, and how to say which project you mean.
 ---
 
-You run `proj` in a shell. `/rex-proj-checkpoint`, with the slash, is the [skill](skill.md), which you type in a session.
+You run `proj` in a shell. `/rex-proj-checkpoint` and `/rex-proj-vantage`, with the slash, are the [skills](skill.md), which you type in a session.
 
 This page has what each command is for. For its options and examples, add `--help`, as in `proj list --help`. To use them in a script, see [Scripting](scripting.md).
 
@@ -33,6 +33,51 @@ If the category already has a project named `nvim`, `proj new nvim` names the ne
 
 To move, archive or unarchive every project that matches, add `--all`. Ex: `proj archive --all kiln`. If one can't be moved, `proj` names it and goes on with the others.
 
+## Your notes
+
+| Command        | What it does                                                                |
+| -------------- | --------------------------------------------------------------------------- |
+| `proj next`    | Shows the next steps of your active projects.                               |
+| `proj log`     | Shows what got done, by day. `--since monday` starts from there.            |
+| `proj standup` | Shows what you did since the last workday, what's next, and what's still open. |
+
+These only read your notes. They take the same filters as `proj list`, so your morning report for two categories is `proj next --category work,research`:
+
+```text
+# research/P-001 Postgres as a queue
+1. Find out if the queue shares the orders database
+2. Add the answer to queue-comparison.md
+
+# work/P-003 Passkey recovery
+1. Ask for a second passkey at the third sign-in
+```
+
+And this is a `proj standup`:
+
+```text
+# research/P-001 Postgres as a queue
+Done:
+- Ruled out Redis.
+- Got the first worker running.
+Next:
+1. Find out if the queue shares the orders database
+2. Add the answer to queue-comparison.md
+
+# work/P-003 Passkey recovery
+Done:
+- Wrote the texts for the second passkey.
+Next:
+1. Ask for a second passkey at the third sign-in
+Open questions:
+- Does legal have to approve the texts?
+```
+
+On a Monday, it starts from Friday. To start from another day, add `--since`, with a weekday or a date like `2026-12-21`.
+
+What got done comes from each project's [`log.md`](templates.md#logmd), which `/rex-proj-checkpoint` and [`/rex-proj-vantage write-log`](skill.md#log-your-day-and-write-your-standup) write. If you never logged it, it isn't there.
+
+You can also ask Claude for any of these in your own words, such as "what's next?". See [Ask about your projects](skill.md#ask-about-your-projects).
+
 ## Board, sessions and workers
 
 | Command                      | What it does                                                         |
@@ -46,7 +91,7 @@ To move, archive or unarchive every project that matches, add `--all`. Ex: `proj
 
 | Command          | What it does                                                                  |
 | ---------------- | ----------------------------------------------------------------------------- |
-| `proj skill`     | Installs, checks, shows or uninstalls the [`/rex-proj-checkpoint` skill](skill.md).          |
+| `proj skill`     | Installs, checks, shows or uninstalls [the skills](skill.md), both or one of them. |
 | `proj update`    | Installs the latest release. See [Update](install.md#update).                 |
 | `proj uninstall` | Uninstalls rex-proj, once you say yes. See [Uninstall](install.md#uninstall). |
 

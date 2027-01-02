@@ -150,12 +150,15 @@ func absent(workspace string) error {
 }
 
 // Titled returns the full name of a project with this title, whatever its case, or "" if none
-// has it. The folder but does not count, and one of the same category as that goes first.
-func Titled(root, wanted, but string) (string, error) {
-	all, err := folders(root)
+// has it. The folder but does not count, and one of the same category as that goes first. With
+// categories it looks in those alone.
+func Titled(root, wanted, but string, categories ...string) (string, error) {
+	all, err := foldersIn(root, slices.DeleteFunc(homes(root), func(home folder) bool {
+		return len(categories) > 0 && !slices.Contains(categories, home.category)
+	}))
 	twin := ""
 	for _, f := range all {
-		if Same(f.dir, but) || !titled(f.dir, wanted) {
+		if !titled(f.dir, wanted) || Same(f.dir, but) {
 			continue
 		}
 		name := Project{Name: f.name(), Category: f.category}.FullName()
@@ -432,7 +435,10 @@ func (p Project) CanArchive() error {
 	if err := away(filepath.Join(p.sequence(), archivedDir)); err != nil {
 		return err
 	}
-	return p.isNoLink()
+	if err := p.isNoLink(); err != nil {
+		return err
+	}
+	return p.isAlone(filepath.Join(p.sequence(), archivedDir))
 }
 
 // Unarchive moves an archived project back beside the other projects of its category, and returns
@@ -457,10 +463,18 @@ func (p Project) CanUnarchive() error {
 		return err
 	}
 	parent := p.sequence()
+	if err := p.isAlone(parent); err != nil {
+		return err
+	}
+	return p.keepsNote(parent)
+}
+
+// isAlone returns an error for a project when this parent folder has one of the same name.
+func (p Project) isAlone(parent string) error {
 	if _, err := os.Lstat(filepath.Join(parent, p.Name)); err == nil {
 		return fmt.Errorf("another %s is in %s already; rename one of the two folders, or put them together, by hand", p.FullName(), parent)
 	}
-	return p.keepsNote(parent)
+	return nil
 }
 
 // keepsNote returns an error for a project whose README.md is a link that finds its note now, and
@@ -631,11 +645,8 @@ func Search(root string, terms []string, categories ...string) ([]Project, error
 		return home.dir != root && (!in(home.category) || !admits(home.category, terms))
 	}))
 	all = slices.DeleteFunc(all, func(f folder) bool { return !in(f.category) || !matches(f.category, f.name(), terms) })
-	// Those that iCloud has are asked for side by side, so that one limit is enough for them all.
 	for _, f := range all {
-		if readme := filepath.Join(f.dir, readmeName); Cloud.Missing(readme) {
-			request(readme)
-		}
+		ahead(filepath.Join(f.dir, readmeName))
 	}
 	var found []Project
 	for _, f := range all {
@@ -669,6 +680,9 @@ func (p Project) FullName() string {
 
 // Numbered reports whether this is a numbered project, and not some other folder.
 func (p Project) Numbered() bool { return p.Dir != "" && number(p.Name) > 0 }
+
+// Number returns the number in the project's name, or 0 when it has none.
+func (p Project) Number() int { return number(p.Name) }
 
 // Renamed returns the project that a folder has become, when it is gone and just one other in
 // the workspace can be that project.
@@ -961,20 +975,34 @@ func changed(path string) time.Time {
 
 // owner returns the numbered project folder below root that contains dir, or dir itself
 // when there is none, and where dir lies in it, "." for the folder itself. The project has
-// its name as the disk spells it, also when dir is typed in another letter case. It is an error
-// for a dir in a root that cannot be listed, whose categories are not known.
+// its name as the disk spells it, also when dir is typed in another letter case, and the path that
+// it has in root, also when dir is where a link in there leads. It is an error for a dir in a root
+// that cannot be listed, whose categories are not known.
 func owner(root, dir string) (home, within string, err error) {
 	_, _, unlisted := categories(root)
 	places := homes(root)
+	var linked []folder // the projects, once dir lies in none of the places
 	for d := dir; ; d = filepath.Dir(d) {
 		if unlisted != nil && Same(d, root) {
 			return "", "", unlisted
 		}
 		parent := filepath.Dir(d)
-		if slices.ContainsFunc(places, func(f folder) bool { return Same(parent, f.dir) }) {
+		if i := slices.IndexFunc(places, func(f folder) bool { return Same(parent, f.dir) }); i >= 0 {
 			if name := spelled(parent, d); number(name) > 0 {
 				if within, err := filepath.Rel(d, dir); err == nil {
-					return filepath.Join(parent, name), within, nil
+					if home := filepath.Join(parent, name); places[i].category == "" || categoryOf(home) != "" {
+						return home, within, nil
+					}
+					return filepath.Join(places[i].dir, name), within, nil
+				}
+			}
+		} else {
+			if linked == nil {
+				linked, _ = folders(root) // one that cannot be read has no path that leads into it
+			}
+			if i := slices.IndexFunc(linked, func(f folder) bool { return Same(d, f.dir) }); i >= 0 {
+				if within, err := filepath.Rel(d, dir); err == nil {
+					return linked[i].dir, within, nil
 				}
 			}
 		}
@@ -1039,6 +1067,16 @@ func Inside(root, path string) error {
 			return fmt.Errorf("%s is not in your workspace, %s, and proj works only on projects in there", path, root)
 		}
 	}
+}
+
+// NotHome returns an error for a path to a folder that projects lie in: the workspace, a
+// category or an archived folder. None of them is a project, so none has a session or a
+// checkpoint.
+func NotHome(root, path string) error {
+	if slices.ContainsFunc(homes(root), func(f folder) bool { return Same(path, f.dir) }) {
+		return fmt.Errorf("%q is a folder for projects, and no project itself; name a project in it", path)
+	}
+	return nil
 }
 
 // Same reports whether two paths lead to one directory, whatever links or letter case they

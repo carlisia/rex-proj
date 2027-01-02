@@ -26,6 +26,8 @@ const (
 	// decisionsName is the file of a checkpoint whose list items are all entries.
 	decisionsName = "01-decisions-and-dead-ends.md"
 	// standingSection starts the heading in a README.md whose list items are entries too.
+	// Sessions write it in either letter case, and with words after it, such as "Standing
+	// Instructions (my words)".
 	standingSection = "Standing Instructions"
 
 	// An entry is still there when one block holds this many of its words in a hundred, or two
@@ -272,8 +274,13 @@ func notesIn(dir string, only ...string) (map[string]string, error) {
 	}
 	notes := map[string]string{}
 	for _, e := range names {
-		path := filepath.Join(dir, e.Name())
-		if filepath.Ext(path) != ".md" || isFolder(path) || len(only) > 0 && !slices.Contains(only, e.Name()) {
+		name, path := e.Name(), filepath.Join(dir, e.Name())
+		if i := slices.IndexFunc(only, func(wanted string) bool { return strings.EqualFold(wanted, name) }); i >= 0 {
+			name = only[i] // the disk takes either letter case
+		} else if len(only) > 0 || filepath.Ext(path) != ".md" {
+			continue
+		}
+		if isFolder(path) {
 			continue
 		}
 		if err := away(path); err != nil {
@@ -290,7 +297,7 @@ func notesIn(dir string, only ...string) (map[string]string, error) {
 		if !had {
 			body = strings.TrimPrefix(string(text), byteOrderMark)
 		}
-		notes[e.Name()] = body
+		notes[name] = body
 	}
 	return notes, nil
 }
@@ -300,8 +307,8 @@ func notesIn(dir string, only ...string) (map[string]string, error) {
 func entriesOf(notes map[string]string) []Entry {
 	var entries []Entry
 	for _, name := range []string{decisionsName, readmeName} {
-		for _, b := range blocksOf(notes[name]) {
-			if listItem.MatchString(b.text) && (name == decisionsName || isStanding(b.section)) {
+		for _, b := range itemsOf(notes[name]) {
+			if name == decisionsName || startsFold(b.section, standingSection) {
 				entries = append(entries, Entry{File: name, Section: b.section, Text: b.text})
 			}
 		}
@@ -309,23 +316,20 @@ func entriesOf(notes map[string]string) []Entry {
 	return entries
 }
 
-// isStanding reports whether a heading is that of the standing instructions. Sessions write it in
-// either letter case, and with words after it, such as "Standing Instructions (my words)".
-func isStanding(section string) bool {
-	return len(section) >= len(standingSection) && strings.EqualFold(section[:len(standingSection)], standingSection)
-}
-
 // gone returns the entries that the notes hold no more.
 func gone(entries []Entry, notes map[string]string) []Entry {
 	var blocks []string
 	whole := map[string]bool{} // the blocks, by their text
 	for _, name := range slices.Sorted(maps.Keys(notes)) {
-		for _, b := range blocksOf(notes[name]) {
-			blocks = append(blocks, b.text)
-			whole[b.text] = true
+		// An item counts whole too: a rewrite can put an empty line between its parts.
+		for _, b := range slices.Concat(blocksOf(notes[name]), itemsOf(notes[name])) {
+			if !whole[b.text] {
+				blocks = append(blocks, b.text)
+				whole[b.text] = true
+			}
 		}
 	}
-	var there []map[string]bool // the words of each block, once an entry needs them
+	var having map[string][]int // for each word the blocks that have it, once an entry needs them
 	var missing []Entry
 	for _, e := range entries {
 		// A block with the text of the entry has all its words, which most entries find: a
@@ -333,82 +337,107 @@ func gone(entries []Entry, notes map[string]string) []Entry {
 		if whole[e.Text] {
 			continue
 		}
-		if there == nil {
-			for _, text := range blocks {
-				there = append(there, wordsOf(text))
+		if having == nil {
+			having = map[string][]int{}
+			for i, text := range blocks {
+				for w := range allWords(text) {
+					having[w] = append(having[w], i)
+				}
 			}
 		}
-		if !heldIn(wordsOf(e.Text), there) {
+		if !heldIn(wordsOf(e.Text), having, len(blocks)) {
 			missing = append(missing, e)
 		}
 	}
 	return missing
 }
 
-// heldIn reports whether one block has enough of the words of an entry, or two blocks together.
-func heldIn(entry map[string]bool, blocks []map[string]bool) bool {
-	most, best := 0, -1
-	for i, b := range blocks {
-		if n := shared(entry, b, nil); n > most {
-			most, best = n, i
-		}
-	}
+// heldIn reports whether one of so many blocks has enough of the words of an entry, or two
+// blocks together. having names the blocks that have a word.
+func heldIn(entry map[string]bool, having map[string][]int, blocks int) bool {
+	most, best := mostShared(entry, having, blocks, -1)
 	if most*100 >= inOneBlock*len(entry) {
 		return true
 	}
 	if best < 0 {
 		return false
 	}
-	rest := 0
-	for _, b := range blocks {
-		rest = max(rest, shared(entry, b, blocks[best]))
-	}
+	rest, _ := mostShared(entry, having, blocks, best)
 	return (most+rest)*100 >= inTwoBlocks*len(entry)
 }
 
-// shared counts the words of an entry that block has and but has not.
-func shared(entry, block, but map[string]bool) (n int) {
+// mostShared returns the most words of an entry that one block has and the block but has not,
+// and the first block that has so many, or -1 when none has any.
+func mostShared(entry map[string]bool, having map[string][]int, blocks, but int) (most, best int) {
+	best = -1
+	shared := make([]int, blocks)
 	for word := range entry {
-		if block[word] && !but[word] {
-			n++
+		if in := having[word]; !slices.Contains(in, but) {
+			for _, i := range in {
+				shared[i]++
+			}
 		}
 	}
-	return n
+	for i, n := range shared {
+		if n > most {
+			most, best = n, i
+		}
+	}
+	return most, best
 }
 
 // block is a list item with the lines that are indented under it, a paragraph, or a row of a
-// table, with the "## " heading that it stands under.
-type block struct{ section, text string }
+// table, with the "## " heading that it stands under, and the date in the heading of its day.
+type block struct{ section, day, text string }
 
-var listItem = regexp.MustCompile(`^(?:[-*+] |\d+[.)] )`)
+var (
+	listItem = regexp.MustCompile(`^(?:[-*+]|\d+[.)])[ \t]`)
+	heading  = regexp.MustCompile(`^#+(?:[ \t]|$)`)          // "#42" and "#tag" start none
+	aDay     = regexp.MustCompile(`^\W*(\d{4}-\d\d-\d\d)\b`) // also "[[2027-01-01]]" and "2027-01-01, Friday"
+)
 
 func blocksOf(text string) []block {
 	var blocks []block
-	var section string
+	var section, day string
+	dayLevel := 0 // that of the heading with the day, which a deeper heading divides
 	var lines []string
-	fenced := false
+	fenced, fence := false, 0 // whether a block of code is open, and how far its first line is indented
 	end := func() {
 		if len(lines) > 0 {
-			blocks = append(blocks, block{section, strings.Join(lines, "\n")})
+			blocks = append(blocks, block{section, day, strings.Join(lines, "\n")})
 			lines = nil
 		}
 	}
 	for line := range strings.SplitSeq(text, "\n") {
 		line = strings.TrimSuffix(line, "\r")
+		if fenced && indent(line) < fence && (isItem(line) || strings.HasPrefix(line, "## ")) {
+			fenced = false // code that is indented under an item ends with it, closed or not
+		}
 		switch {
-		case strings.HasPrefix(strings.TrimSpace(line), "```"):
-			fenced = !fenced
+		case isFence(line):
+			fenced, fence = !fenced, indent(line)
 			lines = append(lines, line)
 		case fenced:
 			lines = append(lines, line)
-		case strings.HasPrefix(line, "#"):
+		case heading.MatchString(line):
 			end()
-			if heading, ok := strings.CutPrefix(line, "## "); ok {
-				section = strings.TrimSpace(heading)
+			words := strings.TrimLeft(line, "#")
+			level := len(line) - len(words)
+			if level == 2 {
+				section = strings.TrimSpace(words)
+			}
+			if found := aDay.FindStringSubmatch(words); found != nil && isDate(found[1]) {
+				day, dayLevel = found[1], level
+			} else if level <= dayLevel {
+				day = ""
 			}
 		case strings.TrimSpace(line) == "":
 			end()
-		case listItem.MatchString(line) || strings.HasPrefix(line, "|"):
+		case conflictMark(line) != 0: // in no item, or the words of a branch would count as its own
+			end()
+			lines = append(lines, line)
+			end()
+		case isItem(line) && (len(lines) == 0 || !isItem(lines[0]) || indent(line) <= indent(lines[0])), strings.HasPrefix(line, "|"):
 			end()
 			lines = append(lines, line)
 		default:
@@ -419,6 +448,45 @@ func blocksOf(text string) []block {
 	return blocks
 }
 
+// itemsOf returns the list items of a text, each with all that is indented under it, also after an
+// empty line. It leaves out every other block.
+func itemsOf(text string) []block {
+	var items []block
+	under := false // whether the block before is an item, or more of one
+	for _, b := range blocksOf(text) {
+		if under {
+			if last := &items[len(items)-1]; b.section == last.section && b.more(last.text) {
+				last.text += "\n" + b.text
+				continue
+			}
+		}
+		if under = isItem(b.text); under {
+			items = append(items, b)
+		}
+	}
+	return items
+}
+
+// isItem reports whether a text starts with a list item, one that is indented too.
+func isItem(text string) bool { return listItem.MatchString(strings.TrimLeft(text, " \t")) }
+
+// isFence reports whether a line opens or closes a block of code. Code between backticks on one line
+// does neither.
+func isFence(line string) bool {
+	after, is := strings.CutPrefix(strings.TrimSpace(line), "```")
+	return is && !strings.Contains(strings.TrimLeft(after, "`"), "`")
+}
+
+func isDate(text string) bool {
+	_, err := time.Parse(time.DateOnly, text)
+	return err == nil
+}
+
+// more reports whether a block is more of the one before it: it is indented further.
+func (b block) more(before string) bool { return before != "" && indent(b.text) > indent(before) }
+
+func indent(text string) int { return len(text) - len(strings.TrimLeft(text, " \t")) }
+
 var (
 	word = regexp.MustCompile(`[\p{L}\p{N}][\p{L}\p{N}_.\-]*[\p{L}\p{N}]|[\p{L}\p{N}]`)
 
@@ -427,9 +495,25 @@ var (
 		"what which who will would can could should also but nor yet all any each every per via out off")
 )
 
-// wordsOf returns the words of a text that an entry is known by: those of three letters or more
-// and the numbers, in small letters, without the small words.
-func wordsOf(text string) map[string]bool {
+// wordsOf returns the words that an entry is known by: those of three letters or more and the
+// numbers, without the small words. An entry such as "No JS" has none of these, and is known by all
+// of its words.
+func wordsOf(entry string) map[string]bool {
+	all := allWords(entry)
+	words := map[string]bool{}
+	for w := range all {
+		if (utf8.RuneCountInString(w) >= 3 || strings.Trim(w, "0123456789") == "") && !slices.Contains(smallWords, w) {
+			words[w] = true
+		}
+	}
+	if len(words) == 0 {
+		return all
+	}
+	return words
+}
+
+// allWords returns the words of a text, in small letters.
+func allWords(text string) map[string]bool {
 	text = strings.ToLower(text)
 	var plain strings.Builder
 	for i := range len(text) {
@@ -441,9 +525,7 @@ func wordsOf(text string) map[string]bool {
 	}
 	words := map[string]bool{}
 	for _, w := range word.FindAllString(plain.String(), -1) {
-		if (utf8.RuneCountInString(w) >= 3 || strings.Trim(w, "0123456789") == "") && !slices.Contains(smallWords, w) {
-			words[w] = true
-		}
+		words[w] = true
 	}
 	return words
 }

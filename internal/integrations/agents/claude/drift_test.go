@@ -116,7 +116,7 @@ func steps(from, to int, by ...int) (all []int) {
 // The name of a project's folder can have the words that stand before it.
 func TestLastRecordOfAFolderWithBrackets(t *testing.T) {
 	for _, dir := range []string{"/w/P-001 Kiln", "/w/P-001 Kiln (old) in red"} {
-		text, err := json.Marshal("recorded session s1 (/home/x (y) in /z) in " + dir + "/README.md\n")
+		text, err := json.Marshal("recorded session s1 (/home/x (y) in /z) in " + dir + "/README.md\nP-001 Kiln: status active, checkpoint README.md\n")
 		if err != nil {
 			t.Fatal(err)
 		}

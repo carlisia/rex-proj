@@ -2,7 +2,9 @@ package project
 
 import (
 	"errors"
+	"fmt"
 	"io/fs"
+	"math/rand/v2"
 	"os"
 	"path/filepath"
 	"slices"
@@ -133,6 +135,54 @@ func TestFinishNamesWhatARewriteTookOut(t *testing.T) {
 	}
 }
 
+// An agent waits for the comparison at the end of a checkpoint, also when a session reworded each
+// entry. It takes less than looking for each word in each block, which is measured
+// beside it, since a busy computer slows both.
+func TestManyRewordedEntriesTakeNoLonger(t *testing.T) {
+	const entries = 600
+	rng := rand.New(rand.NewPCG(1, 2))
+	var was, is strings.Builder
+	was.WriteString("## Settled Decisions\n\n")
+	is.WriteString("## Settled Decisions\n\n")
+	for i := range entries {
+		words := make([]string, 40)
+		for n := range words {
+			words[n] = fmt.Sprintf("word%d", rng.IntN(20_000))
+		}
+		fmt.Fprintf(&was, "- choice%d %s\n", i, strings.Join(words, " "))
+		kept := 39
+		if i == 7 {
+			kept = 12
+		}
+		fmt.Fprintf(&is, "- choice%d %s and so on\n", i, strings.Join(words[:kept], " "))
+	}
+	before := entriesOf(map[string]string{decisionsName: was.String()})
+	after := map[string]string{decisionsName: is.String()}
+	start := time.Now()
+	lost := gone(before, after)
+	took := time.Since(start)
+	var blocks []map[string]bool
+	for _, e := range entriesOf(after) {
+		blocks = append(blocks, allWords(e.Text))
+	}
+	start, found := time.Now(), 0
+	for _, e := range before {
+		for word := range wordsOf(e.Text) {
+			for _, b := range blocks {
+				if b[word] {
+					found++
+				}
+			}
+		}
+	}
+	if each := time.Since(start); found == 0 || took > each {
+		t.Errorf("it took %v, and looking for each word in each block %v", took, each)
+	}
+	if len(before) != entries || len(lost) != 1 || !strings.HasPrefix(lost[0].Text, "- choice7 ") {
+		t.Errorf("%d of %d entries are gone, want the one that lost most of its words", len(lost), len(before))
+	}
+}
+
 // What five sessions of experiment E1 made of one checkpoint of 21 entries. With today's skill the
 // entries that the session reversed were replaced. With the rule that no entry leaves, two sessions
 // kept one half of an entry where it was and moved the other half to Dead Ends: the entry is in two
@@ -210,6 +260,61 @@ func TestEntriesThatAreStillThere(t *testing.T) {
 		if gone, _ := finish(t, dir, idA); (len(gone) == 1) != c.gone {
 			t.Errorf("%s: Finish names %q", name, gone)
 		}
+	}
+}
+
+// A person edits a checkpoint too, and writes its items in every way that Markdown takes. What a
+// rewrite takes out of one is named, and nothing else is.
+func TestEntriesThatAPersonWrote(t *testing.T) {
+	const (
+		rows   = "- Rows are sorted by street and then by house number.\n"
+		files  = "- Every run writes one file per district and replaces none.\n"
+		rule   = "- Printer rules:\n"
+		sunday = "  - Never prints on Sundays, because the office is closed then\n"
+		blue   = "  - Blue paper for the lists of the northern carriers\n"
+		code   = "- Run it so:\n  ```sh\n  make lists\n"
+	)
+	for name, c := range map[string]struct {
+		before, after string
+		entries       int
+		gone          []string
+	}{
+		"a tab after the dash":            {"-\t" + rows[2:] + files, files, 2, []string{"-\t" + rows[2:]}},
+		"a tab that turns into a space":   {"-\t" + rows[2:], rows, 1, nil},
+		"a line that starts with #42":     {"- Rows are sorted, see\n#42 about the printer\n" + files, files, 2, []string{"- Rows are sorted, see\n#42 about the printer\n"}},
+		"code between backticks":          {"- `RETRY=5`\n" + files, files, 2, []string{"- `RETRY=5`\n"}},
+		"an item under one":               {rule + sunday + files, rule + files, 2, []string{rule + sunday}},
+		"an item under one, set apart":    {rule + "\n" + sunday + "\n" + files, rule + "\n" + files, 2, []string{rule + sunday}},
+		"a second paragraph":              {rows + "\n  The carriers asked for that after two lists went missing in March.\n", rows, 1, []string{rows + "  The carriers asked for that after two lists went missing in March.\n"}},
+		"items set apart by a rewrite":    {rule + sunday + blue, rule + "\n" + sunday + "\n" + blue, 1, nil},
+		"items put together by a rewrite": {rule + "\n" + sunday + "\n" + blue, rule + sunday + blue, 1, nil},
+		"all items indented":              {" " + rows + " " + files, " " + files, 2, []string{" " + rows}},
+		"items under a line of text":      {"Of the lists:\n " + rows + " " + files, "Of the lists:\n " + files, 2, []string{" " + rows}},
+		"words of two letters":            {"- No JS.\n" + files, files, 2, []string{"- No JS.\n"}},
+		"words of two letters, moved":     {"- No JS.\n" + files, files + "- Still no JS, and no UI.\n", 2, nil},
+		"code that is never closed":       {code + rows + files, code + files, 3, []string{rows}},
+		"code that a rewrite closes":      {code + rows + files, code + "  ```\n" + rows + files, 3, nil},
+		"a git conflict that is resolved": {"- Keep Go.\n<<<<<<< HEAD\n- Use sqlite.\n=======\n- Use bolt.\n>>>>>>> feature/storage-engine\n", "- Keep Go.\n- Use sqlite.\n- Use bolt.\n", 3, nil},
+		"a side of a git conflict":        {"<<<<<<< HEAD\n" + rows + "=======\n" + files + ">>>>>>> other\n", files, 2, []string{rows}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Setenv("HOME", t.TempDir())
+			dir := t.TempDir()
+			const heading = "## Settled Decisions\n\n"
+			write(t, filepath.Join(dir, decisionsName), heading+c.before)
+			if brief := begin(t, dir, idA); brief.Entries != c.entries {
+				t.Errorf("Begin counts %d entries, want %d", brief.Entries, c.entries)
+			}
+			write(t, filepath.Join(dir, decisionsName), heading+c.after)
+			got, err := Finish(dir, idA)
+			var gone []string
+			for _, e := range got.Gone {
+				gone = append(gone, e.Text+"\n")
+			}
+			if err != nil || !slices.Equal(gone, c.gone) {
+				t.Errorf("Finish names %q, %v; want %q", gone, err, c.gone)
+			}
+		})
 	}
 }
 
@@ -377,6 +482,7 @@ func TestBeginOfACheckpointInICloud(t *testing.T) {
 	if kept := copies(t); len(kept) != 0 {
 		t.Errorf("copies = %q", kept)
 	}
+	settled(t, filepath.Join(dir, decisionsName))
 	// And Finish does not take it for one without entries either: the copy stays for the next try.
 	d.stays = false
 	begin(t, dir, idA)
@@ -385,6 +491,7 @@ func TestBeginOfACheckpointInICloud(t *testing.T) {
 	if got, err := Finish(dir, idA); err == nil || got.Kept {
 		t.Errorf("Finish = %+v, %v", got, err)
 	}
+	settled(t, filepath.Join(dir, decisionsName))
 	d.stays = false
 	write(t, filepath.Join(dir, decisionsName), strings.Replace(decisions, sorted, "", 1))
 	if gone, _ := finish(t, dir, idA); len(gone) != 1 {

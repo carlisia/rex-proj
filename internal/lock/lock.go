@@ -103,27 +103,19 @@ func Try(name string) (*Held, error) {
 // holder that keeps it longer is stuck.
 var waitLimit = 10 * time.Second
 
-// held is wait, with the lock as its result.
+// held takes the lock on f within limit. what names the lock in the error.
 func held(f *os.File, what string, limit time.Duration) (*Held, error) {
-	if err := wait(f, what, limit); err != nil {
-		return nil, err
-	}
-	return &Held{f}, nil
-}
-
-// wait takes the lock on f within limit. what names the lock in the error.
-func wait(f *os.File, what string, limit time.Duration) error {
 	for start := time.Now(); ; time.Sleep(5 * time.Millisecond) {
 		err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB)
 		switch {
 		case err == nil:
-			return nil
+			return &Held{f}, nil
 		case !errors.Is(err, syscall.EWOULDBLOCK):
 			f.Close()
-			return fmt.Errorf("lock %s: %w", f.Name(), err)
+			return nil, fmt.Errorf("lock %s: %w", f.Name(), err)
 		case time.Since(start) > limit:
 			f.Close()
-			return fmt.Errorf("%s is locked by another proj process; try again, or end that process", what)
+			return nil, fmt.Errorf("%s is locked by another proj process; try again, or end that process", what)
 		}
 	}
 }

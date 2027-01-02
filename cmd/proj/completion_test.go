@@ -41,20 +41,57 @@ func TestBashLoadsCompletionAsItsHelpSays(t *testing.T) {
 	}
 }
 
-// rex-proj is for macOS, so its help has one file for each shell and no steps for another system.
+// Every Mac has zsh, and not every Mac has Homebrew.
+func TestZshLoadsCompletionInANewShellAsItsHelpSays(t *testing.T) {
+	zsh, err := exec.LookPath("zsh")
+	if err != nil {
+		t.Skip(err)
+	}
+	help, err := projCmd(t, "completion", "zsh", "--help").CombinedOutput()
+	if err != nil {
+		t.Fatalf("%v\n%s", err, help)
+	}
+	before, rest, _ := strings.Cut(string(help), "current shell session:")
+	_, always, _ := strings.Cut(rest, "every new session")
+	var lines []string
+	for line := range strings.Lines(before + always) {
+		if strings.HasPrefix(line, "\t") {
+			lines = append(lines, strings.TrimSpace(line))
+		}
+	}
+
+	proj, folder, home := projCmd(t), t.TempDir(), t.TempDir()
+	script := "#!/bin/sh\nexec '" + proj.Path + "' '-test.run=^TestProj$' -- \"$@\"\n"
+	if err := os.WriteFile(filepath.Join(folder, "proj"), []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	run := func(args ...string) (string, error) {
+		cmd := exec.Command(zsh, args...)
+		cmd.Env = append(proj.Env, "HOME="+home, "ZDOTDIR="+home, "PATH="+folder+":/usr/bin:/bin")
+		out, err := cmd.CombinedOutput()
+		return string(out), err
+	}
+	if out, err := run("-f", "-e", "-c", strings.Join(lines, "\n")); err != nil || out != "" {
+		t.Errorf("%q: %v\n%s", lines, err, out)
+	}
+	if out, err := run("-i", "-c", "print $_comps[proj]"); err != nil || !strings.Contains(out, "_proj") {
+		t.Errorf("a new shell after %q: %v\n%s", lines, err, out)
+	}
+}
+
+// rex-proj is for macOS, so its help has one command for each shell and no steps for another system.
 func TestCompletionHelpIsForMacOSAlone(t *testing.T) {
-	for shell, file := range map[string]string{
-		"bash": "$(brew --prefix)/etc/bash_completion.d/proj",
-		"zsh":  "$(brew --prefix)/share/zsh/site-functions/_proj",
-		"fish": "~/.config/fish/completions/proj.fish",
+	for shell, command := range map[string]string{
+		"bash": "proj completion bash > $(brew --prefix)/etc/bash_completion.d/proj",
+		"zsh":  "echo 'source <(proj completion zsh)' >> ~/.zshrc",
+		"fish": "proj completion fish > ~/.config/fish/completions/proj.fish",
 	} {
 		help, err := projCmd(t, "completion", shell, "--help").CombinedOutput()
 		if err != nil {
 			t.Fatalf("%v\n%s", err, help)
 		}
-		to := "proj completion " + shell + " > "
-		if text := string(help); strings.Contains(text, "Linux") || strings.Count(text, to) != 1 ||
-			!strings.Contains(text, "execute once:\n\n\t"+to+file+"\n\nYou will need to start a new shell") {
+		if text := string(help); strings.Contains(text, "Linux") || strings.Count(text, "proj completion "+shell+" > ") > 1 ||
+			!strings.Contains(text, "execute once:\n\n\t"+command+"\n\nYou will need to start a new shell") {
 			t.Errorf("%s:\n%s", shell, text)
 		}
 	}

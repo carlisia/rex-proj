@@ -25,6 +25,37 @@ func skill(args ...string) (string, error) {
 	return out.String(), err
 }
 
+// atCheckpoint runs "proj skill" with these arguments for the checkpoint skill alone.
+func atCheckpoint(args ...string) (string, error) { return skill(append(args, checkpointSkill)...) }
+
+// skillFile is where a skill goes in the config folder that skillPlace made.
+func skillFile(name string) string {
+	return filepath.Join(os.Getenv("CLAUDE_CONFIG_DIR"), "skills", name, "SKILL.md")
+}
+
+// otherSkill is the one of the two skills that this is not.
+func otherSkill(name string) string {
+	if name == checkpointSkill {
+		return vantageSkill
+	}
+	return checkpointSkill
+}
+
+// linkSkill puts a link in the place of a skill, as to a copy in a repository, and returns where it leads.
+func linkSkill(t *testing.T, name string) string {
+	t.Helper()
+	away := filepath.Join(t.TempDir(), "mine")
+	put(t, filepath.Join(away, "SKILL.md"), ownSkill)
+	link := filepath.Dir(skillFile(name))
+	if err := os.MkdirAll(filepath.Dir(link), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(away, link); err != nil {
+		t.Fatal(err)
+	}
+	return away
+}
+
 // skillPlace gives Claude Code an empty config folder and returns where the skill goes in it.
 func skillPlace(t *testing.T) (dir, file string) {
 	t.Helper()
@@ -73,36 +104,95 @@ func tree(t *testing.T, root string) string {
 	return all.String()
 }
 
+// wantState checks the state of the checkpoint skill, which is the start of what status prints.
 func wantState(t *testing.T, state string) {
 	t.Helper()
-	if out, err := skill("status"); err != nil || !strings.HasPrefix(out, state+" ") {
+	if out, err := skill("status"); err != nil || !strings.HasPrefix(out, state+" ") || strings.Fields(out)[1] != checkpointSkill {
 		t.Errorf("status: %q, %v; want %s", out, err, state)
 	}
 }
 
 func TestSkillShowPrintsTheFileOfTheRepository(t *testing.T) {
-	want, err := os.ReadFile("../../skills/rex-proj-checkpoint/SKILL.md")
-	if err != nil {
-		t.Fatal(err)
+	for name, file := range map[string]string{
+		"": "rex-proj-checkpoint/SKILL.md", checkpointSkill: "rex-proj-checkpoint/SKILL.md",
+		vantageSkill: "rex-proj-vantage/SKILL.md", "rex-proj-vantage/day": "rex-proj-vantage/day.md",
+	} {
+		want, err := os.ReadFile("../../skills/" + file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got, err := skill(strings.Fields("show " + name)...); err != nil || got != string(want) {
+			t.Errorf("show %s differs from skills/%s: %v\n%s", name, file, err, got)
+		}
 	}
-	if got, err := skill("show"); err != nil || got != string(want) {
-		t.Errorf("show differs from skills/rex-proj-checkpoint/SKILL.md: %v\n%s", err, got)
+}
+
+// Without a name, each command takes both skills, the checkpoint first; with one, that one alone.
+func TestSkillTakesBothOrTheOneThatIsNamed(t *testing.T) {
+	skillPlace(t)
+	checkpoint, vantage := filepath.Dir(skillFile(checkpointSkill)), filepath.Dir(skillFile(vantageSkill))
+	for _, step := range []struct{ command, says string }{
+		{"status", "missing      rex-proj-checkpoint  " + checkpoint + "\nmissing      rex-proj-vantage     " + vantage + "\n"},
+		{"setup --dry-run", "would install: " + checkpoint + "\nwould install: " + vantage + "\n"},
+		{"setup rex-proj-vantage", "installed: " + vantage + "\n"},
+		{"status", "missing      rex-proj-checkpoint  " + checkpoint + "\ncurrent      rex-proj-vantage     " + vantage + "\n"},
+		{"setup", "installed: " + checkpoint + "\nalready up to date: " + vantage + "\n"},
+		{"uninstall rex-proj-checkpoint", "uninstalled: " + checkpoint + "\n"},
+		{"uninstall", "not installed: " + checkpoint + "\nuninstalled: " + vantage + "\n"},
+	} {
+		if out, err := skill(strings.Fields(step.command)...); err != nil || out != step.says {
+			t.Errorf("%s: %v\n%s\nwant\n%s", step.command, err, out, step.says)
+		}
+	}
+}
+
+// What is in the way of one skill stops that one alone, whichever it is, and the command still fails.
+func TestSkillSetupGoesOnAfterAConflict(t *testing.T) {
+	for _, name := range skillNames {
+		other := otherSkill(name)
+		skillPlace(t)
+		away := linkSkill(t, name)
+		was := tree(t, away)
+		for _, args := range [][]string{{"setup"}, {"setup", "--force"}} {
+			if err := os.RemoveAll(filepath.Dir(skillFile(other))); err != nil {
+				t.Fatal(err)
+			}
+			out, err := skill(args...)
+			if err == nil || !strings.Contains(err.Error(), filepath.Dir(skillFile(name))+" is a link to "+away) || out != "installed: "+filepath.Dir(skillFile(other))+"\n" {
+				t.Errorf("a link for %s, %v: %q, %v", name, args, out, err)
+			}
+		}
+		if out, err := skill("uninstall"); err != nil || !strings.Contains(out, "left alone") || onDisk(t, filepath.Dir(skillFile(other))) || tree(t, away) != was {
+			t.Errorf("a link for %s, uninstall: %q, %v", name, out, err)
+		}
+
+		skillPlace(t)
+		put(t, skillFile(name), ownSkill)
+		out, err := skill("setup")
+		if err == nil || !strings.HasSuffix(err.Error(), "; to replace it: proj skill setup "+name+" --force") || textOf(t, skillFile(name)) != ownSkill || textOf(t, skillFile(other)) != skillCopy(other) {
+			t.Errorf("a file for %s: %q, %v", name, out, err)
+		}
+		if out, err := skill("setup", "--force"); err != nil || textOf(t, skillFile(name)) != skillCopy(name) || !strings.Contains(out, "already up to date: ") {
+			t.Errorf("a file for %s, --force: %q, %v", name, out, err)
+		}
 	}
 }
 
 // What setup installs is the skill and one line more, under a frontmatter that is as it was.
 func TestSkillCopyIsTheSkillWithItsMark(t *testing.T) {
-	want, err := skill("show")
-	if err != nil {
-		t.Fatal(err)
-	}
-	front, rest, found := strings.Cut(skillCopy(), skillMark)
-	_, guide, ended := strings.Cut(rest, " -->\n")
-	if !found || !ended || front+guide != want {
-		t.Errorf("without its mark, the copy is not the skill:\n%s", skillCopy())
-	}
-	if !strings.HasPrefix(front, "---\nname: rex-proj-checkpoint\n") || !strings.HasSuffix(front, "\n---\n") || strings.Count(front, "---\n") != 2 {
-		t.Errorf("the mark is not right under the frontmatter:\n%s", front)
+	for _, name := range skillNames {
+		want, err := skill("show", name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		front, rest, found := strings.Cut(skillCopy(name), skillMark)
+		mark, guide, ended := strings.Cut(rest, " -->\n")
+		if !found || !ended || front+guide != want || !strings.Contains(mark, `"proj skill uninstall `+name+`"`) {
+			t.Errorf("without its mark, the copy is not the skill:\n%s", skillCopy(name))
+		}
+		if !strings.HasPrefix(front, "---\nname: "+name+"\n") || !strings.HasSuffix(front, "\n---\n") || strings.Count(front, "---\n") != 2 {
+			t.Errorf("the mark is not right under the frontmatter:\n%s", front)
+		}
 	}
 }
 
@@ -110,16 +200,7 @@ func TestSkillSetupAndUninstall(t *testing.T) {
 	dir, file := skillPlace(t)
 	other := filepath.Join(filepath.Dir(dir), "other", "SKILL.md")
 	put(t, other, "other")
-	wantState(t, "missing")
-	if out, err := skill("setup", "--dry-run"); err != nil || out != "would install: "+dir+"\n" {
-		t.Errorf("setup --dry-run: %q, %v", out, err)
-	}
-	wantState(t, "missing")
-	if out, err := skill("uninstall"); err != nil || out != "not installed: "+dir+"\n" {
-		t.Errorf("uninstall with nothing there: %q, %v", out, err)
-	}
-
-	if out, err := skill("setup"); err != nil || out != "installed: "+dir+"\n" {
+	if out, err := atCheckpoint("setup"); err != nil || out != "installed: "+dir+"\n" {
 		t.Errorf("setup: %q, %v", out, err)
 	}
 	wantState(t, "current")
@@ -131,12 +212,12 @@ func TestSkillSetupAndUninstall(t *testing.T) {
 	}
 	was := tree(t, dir)
 	for _, args := range [][]string{{"setup"}, {"setup", "--force"}, {"uninstall", "--dry-run"}} {
-		if out, err := skill(args...); err != nil || tree(t, dir) != was {
+		if out, err := atCheckpoint(args...); err != nil || tree(t, dir) != was {
 			t.Errorf("%v changed a current skill: %q, %v", args, out, err)
 		}
 	}
 
-	if out, err := skill("uninstall"); err != nil || out != "uninstalled: "+dir+"\n" {
+	if out, err := atCheckpoint("uninstall"); err != nil || out != "uninstalled: "+dir+"\n" {
 		t.Errorf("uninstall: %q, %v", out, err)
 	}
 	wantState(t, "missing")
@@ -152,15 +233,15 @@ func TestSkillSetupUpdatesAnOutdatedCopy(t *testing.T) {
 	_, file := skillPlace(t)
 	for name, text := range map[string]string{
 		"of another rex-proj": "---\nname: rex-proj-checkpoint\n---\n" + skillMark + " in other words. -->\nold guide\n",
-		"edited since":        skillCopy() + "mine\n",
+		"edited since":        skillCopy(checkpointSkill) + "mine\n",
 	} {
 		put(t, file, text)
 		wantState(t, "outdated")
-		if out, err := skill("setup", "--dry-run"); err != nil || !strings.HasPrefix(out, "would update: ") {
+		if out, err := atCheckpoint("setup", "--dry-run"); err != nil || !strings.HasPrefix(out, "would update: ") {
 			t.Errorf("%s: setup --dry-run: %q, %v", name, out, err)
 		}
 		wantState(t, "outdated")
-		if out, err := skill("setup"); err != nil || !strings.Contains(out, "updated: ") {
+		if out, err := atCheckpoint("setup"); err != nil || !strings.Contains(out, "updated: ") {
 			t.Errorf("%s: setup: %q, %v", name, out, err)
 		}
 		wantState(t, "current")
@@ -170,15 +251,15 @@ func TestSkillSetupUpdatesAnOutdatedCopy(t *testing.T) {
 // A text that was changed by hand is kept beside the new one, and once however often setup runs.
 func TestSkillSetupKeepsWhatWasChanged(t *testing.T) {
 	dir, file := skillPlace(t)
-	mine := skillCopy() + "mine\n"
+	mine := skillCopy(checkpointSkill) + "mine\n"
 	put(t, file, mine)
 	was := tree(t, dir)
-	if out, err := skill("setup", "--dry-run"); err != nil || tree(t, dir) != was {
+	if out, err := atCheckpoint("setup", "--dry-run"); err != nil || tree(t, dir) != was {
 		t.Errorf("--dry-run: %q, %v", out, err)
 	}
 	for range 2 {
 		put(t, file, mine)
-		out, err := skill("setup")
+		out, err := atCheckpoint("setup")
 		kept, _ := filepath.Glob(filepath.Join(dir, keptName+"*.md"))
 		if err != nil || len(kept) != 1 || textOf(t, kept[0]) != mine || !strings.Contains(out, "it is kept in "+kept[0]+"\nupdated: "+dir) {
 			t.Fatalf("%q, %v; kept %q", out, err, kept)
@@ -190,7 +271,7 @@ func TestSkillSetupKeepsWhatWasChanged(t *testing.T) {
 	put(t, file, mine+"more\n")
 	flush = func(*os.File) error { return syscall.ENOSPC }
 	t.Cleanup(func() { flush = project.Flush })
-	if out, err := skill("setup"); !errors.Is(err, syscall.ENOSPC) || textOf(t, file) != mine+"more\n" {
+	if out, err := atCheckpoint("setup"); !errors.Is(err, syscall.ENOSPC) || textOf(t, file) != mine+"more\n" {
 		t.Errorf("on a full disk: %q, %v", out, err)
 	}
 	if now, _ := filepath.Glob(filepath.Join(dir, keptName+"*.md")); len(now) != len(kept) {
@@ -209,20 +290,20 @@ func TestSkillLeavesAForeignFile(t *testing.T) {
 		put(t, file, text)
 		wantState(t, "foreign")
 		was := tree(t, dir)
-		if out, err := skill("setup"); err == nil || !strings.Contains(err.Error(), "--force") {
+		if out, err := atCheckpoint("setup"); err == nil || !strings.Contains(err.Error(), "--force") {
 			t.Errorf("setup over a foreign skill: %q, %v", out, err)
 		}
-		if out, err := skill("setup", "--force", "--dry-run"); err != nil || !strings.HasPrefix(out, "would replace: ") {
+		if out, err := atCheckpoint("setup", "--force", "--dry-run"); err != nil || !strings.HasPrefix(out, "would replace: ") {
 			t.Errorf("setup --force --dry-run: %q, %v", out, err)
 		}
-		if out, err := skill("uninstall"); err != nil || !strings.HasPrefix(out, "left alone") {
+		if out, err := atCheckpoint("uninstall"); err != nil || !strings.HasPrefix(out, "left alone") {
 			t.Errorf("uninstall of a foreign skill: %q, %v", out, err)
 		}
 		if tree(t, dir) != was {
 			t.Errorf("a foreign skill was changed")
 		}
 		// The text that was there is someone's, and stays beside the new one.
-		out, err := skill("setup", "--force")
+		out, err := atCheckpoint("setup", "--force")
 		said, rest, _ := strings.Cut(out, "\n")
 		kept, named := strings.CutPrefix(said, "the skill that was there is kept in ")
 		if err != nil || !named || filepath.Dir(kept) != dir || !strings.HasPrefix(rest, "replaced: ") {
@@ -240,10 +321,10 @@ func TestSkillUninstallKeepsAFolderWithOtherFiles(t *testing.T) {
 	notes := filepath.Join(dir, "notes.md")
 	put(t, notes, "mine")
 	wantState(t, "missing")
-	if _, err := skill("setup"); err != nil {
+	if _, err := atCheckpoint("setup"); err != nil {
 		t.Fatal(err)
 	}
-	if out, err := skill("uninstall"); err != nil || !strings.Contains(out, "other files") {
+	if out, err := atCheckpoint("uninstall"); err != nil || !strings.Contains(out, "other files") {
 		t.Errorf("uninstall: %q, %v", out, err)
 	}
 	if _, err := os.Lstat(file); !os.IsNotExist(err) {
@@ -258,8 +339,8 @@ func TestSkillUninstallKeepsAFolderWithOtherFiles(t *testing.T) {
 func TestSkillNeverGoesThroughALink(t *testing.T) {
 	for name, text := range map[string]string{
 		"a foreign skill":  "---\nname: rex-proj-checkpoint\n---\nmine\n",
-		"a current copy":   skillCopy(),
-		"an outdated copy": skillCopy() + "mine\n",
+		"a current copy":   skillCopy(checkpointSkill),
+		"an outdated copy": skillCopy(checkpointSkill) + "mine\n",
 		"nothing":          "",
 	} {
 		for _, at := range []string{"folder", "file"} {
@@ -287,12 +368,12 @@ func TestSkillNeverGoesThroughALink(t *testing.T) {
 					t.Errorf("status does not say where the link leads: %q, %v", out, err)
 				}
 				for _, args := range [][]string{{"setup"}, {"setup", "--force"}, {"setup", "--force", "--dry-run"}} {
-					if out, err := skill(args...); err == nil || !strings.Contains(err.Error(), "remove it by hand first") || !strings.Contains(err.Error(), target) {
+					if out, err := atCheckpoint(args...); err == nil || !strings.Contains(err.Error(), "remove it by hand first") || !strings.Contains(err.Error(), target) {
 						t.Errorf("%v: %q, %v", args, out, err)
 					}
 				}
 				for _, args := range [][]string{{"uninstall"}, {"uninstall", "--dry-run"}} {
-					if out, err := skill(args...); err != nil || !strings.HasPrefix(out, "left alone") || !strings.Contains(out, target) {
+					if out, err := atCheckpoint(args...); err != nil || !strings.HasPrefix(out, "left alone") || !strings.Contains(out, target) {
 						t.Errorf("%v: %q, %v", args, out, err)
 					}
 				}
@@ -317,10 +398,10 @@ func TestSkillSetupReplacesNoFolder(t *testing.T) {
 		put(t, filepath.Join(dir, test.in), "mine")
 		wantState(t, "foreign")
 		was := tree(t, dir)
-		if out, err := skill("setup", "--force"); err == nil || !strings.Contains(err.Error(), test.why) {
+		if out, err := atCheckpoint("setup", "--force"); err == nil || !strings.Contains(err.Error(), test.why) {
 			t.Errorf("setup --force: %q, %v; want %s", out, err, test.why)
 		}
-		if out, err := skill("uninstall"); err != nil || !strings.HasPrefix(out, "left alone") {
+		if out, err := atCheckpoint("uninstall"); err != nil || !strings.HasPrefix(out, "left alone") {
 			t.Errorf("uninstall: %q, %v", out, err)
 		}
 		if tree(t, dir) != was {
@@ -334,13 +415,13 @@ func TestSkillThatCannotBeRead(t *testing.T) {
 		t.Skip("root reads every file")
 	}
 	_, file := skillPlace(t)
-	put(t, file, skillCopy())
+	put(t, file, skillCopy(checkpointSkill))
 	if err := os.Chmod(file, 0); err != nil {
 		t.Fatal(err)
 	}
 	wantState(t, "unreadable")
 	for _, args := range [][]string{{"setup", "--force"}, {"uninstall"}} {
-		if out, err := skill(args...); err == nil || !strings.Contains(err.Error(), "permission denied") {
+		if out, err := atCheckpoint(args...); err == nil || !strings.Contains(err.Error(), "permission denied") {
 			t.Errorf("%v: %q, %v", args, out, err)
 		}
 	}
@@ -354,7 +435,7 @@ func copyOfAnother() string {
 	was := skills.Proj
 	defer func() { skills.Proj = was }()
 	skills.Proj += "older\n"
-	return skillCopy()
+	return skillCopy(checkpointSkill)
 }
 
 const ownSkill = "---\nname: rex-proj-checkpoint\n---\nmine\n"
@@ -372,7 +453,7 @@ func TestSkillKeepsAFileThatArrivesMeanwhile(t *testing.T) {
 		{"update, before the old one goes", outdated, []string{"setup"}, 1},
 		{"update, before the new one comes", outdated, []string{"setup"}, 2},
 		{"setup --force", "---\nname: rex-proj-checkpoint\n---\nfirst\n", []string{"setup", "--force"}, 1},
-		{"uninstall", skillCopy(), []string{"uninstall"}, 1},
+		{"uninstall", skillCopy(checkpointSkill), []string{"uninstall"}, 1},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			dir, file := skillPlace(t)
@@ -390,7 +471,7 @@ func TestSkillKeepsAFileThatArrivesMeanwhile(t *testing.T) {
 				}
 			}
 			t.Cleanup(func() { beforeSkillMove = func() {} })
-			if out, err := skill(test.args...); err == nil || !strings.Contains(err.Error(), "left as it is") {
+			if out, err := atCheckpoint(test.args...); err == nil || !strings.Contains(err.Error(), "left as it is") {
 				t.Errorf("%v: %q, %v", test.args, out, err)
 			}
 			if text, err := os.ReadFile(file); err != nil || string(text) != ownSkill {
@@ -418,12 +499,12 @@ func TestSkillSetupThatMeetsAnotherSaysToRunItAgain(t *testing.T) {
 	}
 
 	_, file := skillPlace(t)
-	put(t, file, skillCopy()+"mine\n")
+	put(t, file, skillCopy(checkpointSkill)+"mine\n")
 	beforeSkillMove = func() { _ = os.Rename(file, file+".taken") }
-	_, err := skill("setup")
+	_, err := atCheckpoint("setup")
 	again("the other one has moved the skill", err)
 
-	s, err := findSkill()
+	s, err := findSkill(checkpointSkill)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -447,8 +528,8 @@ func TestSkillUninstallClearsWhatAStoppedRunLeft(t *testing.T) {
 	for name, left := range map[string]map[string]string{
 		"an empty folder":       {},
 		"before the text":       {".setup-1": ""},
-		"before the last step":  {".setup-1": skillCopy(), ".setup-old-2": skillCopy() + "older\n"},
-		"with a file of theirs": {".setup-1": skillCopy(), ".setup-notes": "mine"},
+		"before the last step":  {".setup-1": skillCopy(checkpointSkill), ".setup-old-2": skillCopy(checkpointSkill) + "older\n"},
+		"with a file of theirs": {".setup-1": skillCopy(checkpointSkill), ".setup-notes": "mine"},
 	} {
 		for _, installed := range []bool{false, true} {
 			dir, file := skillPlace(t)
@@ -459,13 +540,13 @@ func TestSkillUninstallClearsWhatAStoppedRunLeft(t *testing.T) {
 				put(t, filepath.Join(dir, f), text)
 			}
 			if installed {
-				put(t, file, skillCopy())
+				put(t, file, skillCopy(checkpointSkill))
 			}
 			was := tree(t, dir)
-			if out, err := skill("uninstall", "--dry-run"); err != nil || tree(t, dir) != was {
+			if out, err := atCheckpoint("uninstall", "--dry-run"); err != nil || tree(t, dir) != was {
 				t.Errorf("%s: uninstall --dry-run changed the folder: %q, %v", name, out, err)
 			}
-			if out, err := skill("uninstall"); err != nil {
+			if out, err := atCheckpoint("uninstall"); err != nil {
 				t.Errorf("%s: uninstall: %q, %v", name, out, err)
 			}
 			if text, theirs := left[".setup-notes"]; theirs {
@@ -490,7 +571,7 @@ func TestSkillIsOnTheDiskBeforeItTakesItsPlace(t *testing.T) {
 			put(t, file, before)
 		}
 		flush = func(*os.File) error { return syscall.EIO }
-		if out, err := skill("setup"); !errors.Is(err, syscall.EIO) {
+		if out, err := atCheckpoint("setup"); !errors.Is(err, syscall.EIO) {
 			t.Errorf("%s, with a disk that fails: %q, %v", name, out, err)
 		}
 		if text, err := os.ReadFile(file); string(text) != before || (err == nil) != (before != "") {
@@ -504,11 +585,11 @@ func TestSkillIsOnTheDiskBeforeItTakesItsPlace(t *testing.T) {
 			return errors.Join(err, project.Flush(f))
 		}
 		beforeSkillMove = func() {
-			if moves++; flushed != skillCopy() {
+			if moves++; flushed != skillCopy(checkpointSkill) {
 				t.Errorf("%s, move %d: on the disk is %q", name, moves, flushed)
 			}
 		}
-		if out, err := skill("setup"); err != nil || moves == 0 {
+		if out, err := atCheckpoint("setup"); err != nil || moves == 0 {
 			t.Errorf("%s: %q, %v, after %d moves", name, out, err, moves)
 		}
 		beforeSkillMove = func() {}
@@ -524,9 +605,9 @@ func TestUntouchedKnowsAChangedSkill(t *testing.T) {
 	was := skills.Proj
 	t.Cleanup(func() { skills.Proj = was })
 	skills.Proj += "of another version\n"
-	other := skillCopy()
+	other := skillCopy(checkpointSkill)
 	skills.Proj = was
-	if !untouched(skillCopy()) || !untouched(other) {
+	if !untouched(skillCopy(checkpointSkill)) || !untouched(other) {
 		t.Error("a skill as it was installed counts as changed")
 	}
 	for name, text := range map[string]string{

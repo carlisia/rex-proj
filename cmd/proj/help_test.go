@@ -17,10 +17,6 @@ func TestHelpSaysWhatTheCodeDoes(t *testing.T) {
 		t.Fatal(err)
 	}
 	short := func(path string) string { return "\n  " + strings.Replace(path, home, "~", 1) + "/ " }
-	skill, err := findSkill()
-	if err != nil {
-		t.Fatal(err)
-	}
 	kept, err := findKept()
 	if err != nil {
 		t.Fatal(err)
@@ -36,13 +32,13 @@ func TestHelpSaysWhatTheCodeDoes(t *testing.T) {
 		command string
 		says    []string
 	}{
-		{"", []string{"REXPROJ            Folder that holds your projects (required for the\n", "CLAUDE_CONFIG_DIR", short(skill.dir), short(kept.dir), "\n  list ", "\n  update ", "\n  uninstall "}},
+		{"", []string{"REXPROJ            Folder that holds your projects (required for the\n", "CLAUDE_CONFIG_DIR", "\n  ~/.claude/skills/rex-proj-checkpoint/\n  ~/.claude/skills/rex-proj-vantage/\n", short(kept.dir), "\n  list ", "\n  update ", "\n  uninstall "}},
 		{"open", []string{"is gone,\nthe session before it is resumed", "A numbered project that has neither starts\nfresh"}},
 		{"list", []string{"--no-archived ", "--archived ", "--status ", "--paths ", "-0, --null ", "--category work,research"}},
 		{"move", []string{"One in no category is not moved", "--all "}},
 		{"record", []string{"$CLAUDE_CODE_SESSION_ID)"}},
 		{"board", []string{"$PROJ_NOTIFY)"}},
-		{"skill", []string{`"proj update" updates an installed skill too`}},
+		{"skill", []string{"\"proj\nupdate\" updates each installed skill too"}},
 		{"skill setup", []string{"Use --force to replace it: its text is kept\nbeside the new one."}},
 		{"skill uninstall", []string{"It goes with any changes that you made to it."}},
 	} {
@@ -86,7 +82,7 @@ func TestHelpFitsATerminal(t *testing.T) {
 			}
 		}
 		// The groups of proj itself have a heading each.
-		for _, heading := range []string{"Available Commands:", "Projects:", "The board:", "For agents and scripts:", "rex-proj itself:"} {
+		for _, heading := range []string{"Available Commands:", "Projects:", "Your notes:", "The board:", "For agents and scripts:", "rex-proj itself:"} {
 			_, under, _ := strings.Cut(string(out), "\n"+heading+"\n")
 			under, _, _ = strings.Cut(under, "\n\n")
 			for line := range strings.Lines(under) {
@@ -95,7 +91,7 @@ func TestHelpFitsATerminal(t *testing.T) {
 		}
 	}
 	walk()
-	if seen < 27 {
+	if seen < 30 {
 		t.Errorf("only %d commands were found", seen)
 	}
 	// The same flags are in the error for one that a command does not have.

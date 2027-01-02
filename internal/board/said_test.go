@@ -141,7 +141,7 @@ func TestSaidCode(t *testing.T) {
 	}
 	// The band is the gray of the board on the terminal's background, and fills its line.
 	block := on.saidLines(said[1:6], 40).lines
-	if ground := block[0][0].style.GetBackground(); ground != on.mix(on.ink(gray), codeShare) || spanWidth(block[0]) != 40 {
+	if ground := block[0][0].style.GetBackground(); ground != on.mix(on.ink(gray)) || spanWidth(block[0]) != 40 {
 		t.Errorf("the band is %v, %d wide", ground, spanWidth(block[0]))
 	}
 

@@ -338,6 +338,43 @@ func namedBack(t *testing.T, text string) []string {
 	return []string{found[1], "--session", found[2]}
 }
 
+// A checkpoint that the README.md names in another folder is read there, and the fresh session is
+// that of the project all the same.
+func TestFreshFromACheckpointElsewhere(t *testing.T) {
+	for name, where := range map[string]func(w *world) string{
+		"another project": func(w *world) string { return filepath.Join(filepath.Dir(w.p.Dir), "P-002 y") },
+		"a repository":    func(w *world) string { return filepath.Join(w.t.TempDir(), "repo") },
+		"another project, through a link": func(w *world) string {
+			to, link := filepath.Join(filepath.Dir(w.p.Dir), "P-002 y"), filepath.Join(w.p.Dir, "notes")
+			if err := errors.Join(os.Mkdir(to, 0o755), os.Symlink(to, link)); err != nil {
+				w.t.Fatal(err)
+			}
+			return link
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := newWorld(t)
+			from := filepath.Join(where(w), "README.md")
+			const notes = "---\nstatus: waiting\nclaude_session: " + other + "\n---\n# Notes\n"
+			w.write(from, notes)
+			to, err := filepath.Rel(w.p.Dir, filepath.Dir(from))
+			if err != nil {
+				t.Fatal(err)
+			}
+			w.write(filepath.Join(w.p.Dir, "README.md"), "---\nstatus: active\ncheckpoint: "+to+"\n---\n")
+			if err := w.open(w.load(w.p.Dir), true); err != nil {
+				t.Fatal(err)
+			}
+			if now, err := os.ReadFile(from); err != nil || string(now) != notes {
+				t.Errorf("the other README.md holds %q, %v", now, err)
+			}
+			if p := w.load(w.p.Dir); p.Session == "" || p.Checkpoint != from {
+				t.Errorf("session %q, checkpoint %q, want a session and %q", p.Session, p.Checkpoint, from)
+			}
+		})
+	}
+}
+
 // Whatever starts a project fresh says how to go back, and so does the new tab. The command
 // that it names does go back: the next "proj open" is in the old session, also right away,
 // while the tab of the fresh one still starts.
@@ -678,6 +715,28 @@ func TestOpenAgainByAnotherWay(t *testing.T) {
 				t.Errorf("tabs = %q, want one", tabs)
 			}
 		})
+	}
+}
+
+// The folder that a link in the workspace leads to is the project of that link, also for a fresh
+// session: under its name there, and with no checkpoint needed.
+func TestFreshByThePathThatALinkLeadsTo(t *testing.T) {
+	for link, test := range map[string]struct{ leads, real, name string }{
+		"home/P-002 shed": {"shed", "shed", "home/P-002 shed"},
+		"ext":             {"disk", "disk/P-003 kiln", "ext/P-003 kiln"},
+	} {
+		w := newWorld(t)
+		root, away := w.filed("home", "home"), t.TempDir()
+		if err := os.MkdirAll(filepath.Join(away, test.real), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink(filepath.Join(away, test.leads), filepath.Join(root, link)); err != nil {
+			t.Fatal(err)
+		}
+		out, _, err := ran(openCmd(), filepath.Join(away, test.real), "--fresh")
+		if err != nil || out != "opened "+test.name+" in a new tab\n" || len(w.tabs()) != 1 {
+			t.Errorf("%s: out = %q, %v; tabs %q", link, out, err, w.tabs())
+		}
 	}
 }
 

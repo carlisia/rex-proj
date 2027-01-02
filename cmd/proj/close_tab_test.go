@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -99,7 +100,7 @@ func (s *talks) writes() {
 }
 
 func (s *talks) records(readme string) {
-	s.says(`"type":"user","message":{"content":[{"type":"tool_result","content":"recorded session %s (/w) in %s\n"}]}`, old, readme)
+	s.says(`"type":"user","message":{"content":[{"type":"tool_result","content":"recorded session %s (/w) in %s\nP-001 x: status active, checkpoint README.md\n"}]}`, old, readme)
 }
 
 // recordsAnew is "proj record" by itself, which writes the frontmatter of the README.md.
@@ -159,6 +160,8 @@ func TestSave(t *testing.T) {
 		"of another project":                  {answer: takesUp(func(s *talks) { s.records("/other/README.md"); s.ends() }), want: "its turn ended without a checkpoint of P-001 x"},
 		"recorded, and not saved":             {answer: takesUp(func(s *talks) { s.old(); s.records(filepath.Join(s.w.p.Dir, "README.md")); s.ends() }), want: "the checkpoint is still the old one"},
 		"recorded, and not written":           {answer: takesUp(func(s *talks) { s.recordsAnew(); s.ends() }), want: "the checkpoint is still the old one"},
+		"linked, and not saved":               {before: (*talks).old, answer: takesUp(func(s *talks) { s.runs(0, "1"); s.ends() }), want: "its turn ended without a checkpoint of P-001 x"},
+		"saved, with its record cut":          {answer: takesUp(func(s *talks) { s.old(); s.more(); s.runs(1, s.w.p.Dir); s.ends() })},
 		"written beside the README": {answer: takesUp(func(s *talks) {
 			s.w.write(filepath.Join(s.w.p.Dir, "03-next-steps.md"), "- more\n")
 			s.recordsAnew()
@@ -311,6 +314,109 @@ func TestUnsaved(t *testing.T) {
 	is("saved again", false, "")
 	s.w.write(filepath.Join(s.w.p.Dir, "README.md"), "---\ncheckpoint: gone\n---\n# X\n")
 	is("the checkpoint is gone", true, "")
+}
+
+// runs has the session run "proj record" with an argument, of whose output it sees some lines, or
+// all with 0.
+func (s *talks) runs(lines int, arg string) {
+	s.t.Helper()
+	out, err := s.w.record(old, arg)
+	if err != nil {
+		s.t.Fatal(err)
+	}
+	if lines > 0 {
+		out = strings.Join(strings.SplitAfter(out, "\n")[:lines], "")
+	}
+	s.says(`"type":"user","message":{"content":[{"type":"tool_result","content":%q}]}`, out)
+}
+
+// more writes in the checkpoint.
+func (s *talks) more() {
+	readme := filepath.Join(s.w.p.Dir, "README.md")
+	text, err := os.ReadFile(readme)
+	if err != nil {
+		s.t.Fatal(err)
+	}
+	s.w.write(readme, string(text)+"more\n")
+}
+
+// A session that was only linked to a project saved no checkpoint, and one that saved it and was
+// linked too did. The transcript has what "proj record" prints.
+func TestALinkIsNoCheckpoint(t *testing.T) {
+	links := func(s *talks) { s.runs(0, "1") }
+	saves := func(s *talks) { s.more(); s.runs(0, s.w.p.Dir) }
+	for name, tt := range map[string]struct {
+		does    func(*talks)
+		unsaved bool
+	}{
+		"linked":                  {func(s *talks) { links(s); s.ends() }, true},
+		"linked by words":         {func(s *talks) { s.runs(0, "x"); s.ends() }, true},
+		"linked, cut":             {func(s *talks) { s.runs(1, "1"); s.ends() }, true},
+		"linked, cut later":       {func(s *talks) { s.runs(2, "1"); s.ends() }, true},
+		"saved":                   {func(s *talks) { saves(s); s.ends() }, false},
+		"saved, then linked":      {func(s *talks) { saves(s); links(s); s.ends() }, false},
+		"saved, then linked, cut": {func(s *talks) { saves(s); s.runs(1, "1"); s.ends() }, false},
+		"linked, then saved":      {func(s *talks) { links(s); saves(s); s.ends() }, false},
+		"saved, and linked once the turn is over": {func(s *talks) { saves(s); s.ends(); links(s) }, false},
+		"saved, and then asked to link":           {func(s *talks) { saves(s); s.ends(); s.hears("link this to project 1"); links(s); s.ends() }, true},
+		"linked before there is a checkpoint": {func(s *talks) {
+			s.w.write(filepath.Join(s.w.p.Dir, "README.md"), "---\nstatus: active\n---\n")
+			links(s)
+			s.ends()
+			s.more() // by the user
+		}, true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s := newTalks(t)
+			s.old()
+			s.hears("long work")
+			tt.does(s)
+			if got, err := s.saver().unsaved(s.on, s.w.load(s.w.p.Dir)); got != tt.unsaved || err != nil {
+				t.Errorf("unsaved = %v, %v; want %v", got, err, tt.unsaved)
+			}
+		})
+	}
+}
+
+// After a save that fails, a link does not make the old checkpoint one that is up to date.
+func TestALinkAfterASaveThatFailed(t *testing.T) {
+	s := newTalks(t)
+	s.old()
+	s.answer = takesUp(func(s *talks) { s.ends() })
+	if err := s.saver().save(t.Context(), s.on, s.w.p); err == nil {
+		t.Fatal("the save did not fail")
+	}
+	s.runs(0, "1")
+	s.ends()
+	if got, err := s.saver().unsaved(s.on, s.w.load(s.w.p.Dir)); !got || err != nil {
+		t.Errorf("unsaved = %v, %v", got, err)
+	}
+}
+
+// The user waits for the answer. A message sent since gives it from the end of a transcript, however
+// much there is between the two.
+func TestUnsavedLongAfterTheCheckpoint(t *testing.T) {
+	s := newTalks(t)
+	s.hears("/rex-proj-checkpoint 1")
+	s.writes()
+	s.ends()
+	const size = 16 << 20
+	for range 16 {
+		s.says(`"type":"user","message":{"content":[{"type":"tool_result","content":%q}]}`, strings.Repeat("x", size/16))
+	}
+	s.hears("more")
+	s.ends()
+	p := s.w.load(s.w.p.Dir)
+	var was, is runtime.MemStats
+	runtime.ReadMemStats(&was)
+	got, err := s.saver().unsaved(s.on, p)
+	runtime.ReadMemStats(&is)
+	if !got || err != nil {
+		t.Errorf("unsaved = %v, %v", got, err)
+	}
+	if took := is.TotalAlloc - was.TotalAlloc; took > size/2 {
+		t.Errorf("it took %d MB of memory for a transcript of %d MB", took>>20, size>>20)
+	}
 }
 
 // A session that never saved a checkpoint has none that is up to date, also for a board that runs in

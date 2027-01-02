@@ -229,6 +229,7 @@ type model struct {
 	providers []provider // as in Options.Providers
 	refreshes *refreshes // of their limits
 	calls     *calls     // of Options.Open and Options.Create
+	untold    []outcome  // of calls that ended while the footer did not show the message, see ended
 	marks     *marks     // for Options.Mark
 	shown     string     // the name of the one that the user went to last, see cycle
 
@@ -640,6 +641,7 @@ func after(msg tea.Msg) tea.Cmd {
 }
 
 func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	m.footerRead() // before a key that quits, which answers a question too
 	next, cmd := m.handle(msg)
 	switch msg.(type) {
 	case spinMsg:
@@ -775,19 +777,23 @@ func (m model) handle(msg tea.Msg) (model, tea.Cmd) {
 		if closes && (!msg.replaced && len(m.closings) == 0 || m.opts.Hide == nil) {
 			return m, tea.Quit // which takes the footer with it, so what it says goes to Late
 		}
-		m.calls.shown(msg.of)
+		m.ended(msg.of)
 		if closes {
 			return m.hide()
 		}
 	case createdMsg:
 		m, cmd := m.created(msg)
-		m.calls.shown(msg.of)
+		if msg.project.Dir == "" {
+			m.calls.shown(msg.of) // the question that is up says why nothing was made
+		} else {
+			m.ended(msg.of)
+		}
 		return m, cmd
 	case unsavedMsg:
 		return m.unsaved(msg)
 	case closedMsg:
 		m.closed(msg)
-		m.calls.shown(msg.of)
+		m.ended(msg.of)
 	case tea.KeyPressMsg:
 		m.started, m.cameFrom, m.copying = true, "", nil
 		return m.take(msg)

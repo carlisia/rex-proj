@@ -40,3 +40,13 @@ func TestLastIndex(t *testing.T) {
 		}
 	}
 }
+
+// Each mark has a byte to look for that a transcript has little of. Without one the search stops at
+// one letter in twenty, all the way back through a transcript that does not have the mark.
+func TestEachMarkHasASeldomByte(t *testing.T) {
+	for _, mark := range [][]byte{markStart, sentMark, entryMark, []byte(recordMark)} {
+		if !bytes.ContainsAny(mark, seldom) {
+			t.Errorf("%q has none of %q", mark, seldom)
+		}
+	}
+}

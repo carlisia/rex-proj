@@ -28,10 +28,20 @@ func TestAMistypedCommandFails(t *testing.T) {
 // A word too many is no command. The error shows what there is to type.
 func TestAWordTooManyIsNoCommand(t *testing.T) {
 	workersOf(t, "s1")
-	for _, command := range []string{"categories", "board", "worker list", "worker parent", "update", "uninstall", "skill setup", "skill status", "skill uninstall", "skill show"} {
+	for _, command := range []string{"categories", "board", "worker list", "worker parent", "update", "uninstall", "skill status"} {
 		out, err := projCmd(t, append(strings.Fields(command), "x")...).CombinedOutput()
 		if err == nil || !strings.Contains(string(out), "wrong number of arguments: 1; the command is: proj "+command) {
 			t.Errorf("proj %s x: %v\n%s", command, err, out)
+		}
+	}
+	for _, command := range []string{"skill setup", "skill uninstall", "skill show"} {
+		out, err := projCmd(t, append(strings.Fields(command), "x")...).CombinedOutput()
+		if err == nil || !strings.Contains(string(out), `unknown skill "x"; the names are rex-proj-checkpoint, rex-proj-vantage`) {
+			t.Errorf("proj %s x: %v\n%s", command, err, out)
+		}
+		out, err = projCmd(t, append(strings.Fields(command), checkpointSkill, vantageSkill)...).CombinedOutput()
+		if err == nil || !strings.Contains(string(out), "wrong number of arguments: 2; the command is: proj "+command+" [NAME]") {
+			t.Errorf("proj %s with two names: %v\n%s", command, err, out)
 		}
 	}
 	if out, err := projCmd(t, "upgrade").CombinedOutput(); err == nil || !strings.Contains(string(out), "Did you mean this?\n\tupdate\n") {

@@ -12,12 +12,16 @@ import (
 // reorder text. The path itself is for finding the folder and telling it apart.
 func Shown(path string) string {
 	return strings.Map(func(r rune) rune {
-		if unicode.IsControl(r) || unicode.Is(unicode.Bidi_Control, r) {
+		if Obeyed(r) {
 			return -1
 		}
 		return r
 	}, path)
 }
+
+// Obeyed reports whether a terminal obeys a character, and does not show it: a control character
+// or a mark that reorders text.
+func Obeyed(r rune) bool { return unicode.IsControl(r) || unicode.Is(unicode.Bidi_Control, r) }
 
 // OneLine makes one line of text that comes from outside, with nothing in it that a terminal obeys:
 // no escape sequence, and nothing that Inert takes out.

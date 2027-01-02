@@ -37,13 +37,18 @@ mkdir -p ~/go/bin && curl -fsSL \
   && ~/go/bin/proj --version
 ```
 
-If you have Go, you can use this instead. It prints nothing. If you set `GOBIN` or `GOPATH`, `proj` is in that folder, so use that folder in the next step.
+<details>
+<summary>Install it with Go, or from a clone</summary>
+
+If you have Go, you can run this instead. It prints nothing. If you set `GOBIN` or `GOPATH`, `proj` is in that folder, so use that folder in the next step.
 
 ```sh
 go install github.com/carlisia/rex-proj/cmd/proj@latest
 ```
 
 From a clone of the repository, `go install ./cmd/proj` builds what is checked out.
+
+</details>
 
 ## Let your shell find it
 
@@ -100,11 +105,16 @@ echo 'export REXPROJ="$HOME/projects"' \
 
 ## Add the checkpoint skill
 
-This gives Claude Code the command [`/rex-proj-checkpoint`](skill.md), which saves where your work stands:
+This gives Claude Code two [skills](skill.md):
 
 ```sh
 proj skill setup
 ```
+
+- **`/rex-proj-checkpoint`** saves where your work stands.
+- **`/rex-proj-vantage`** answers what you tried, what you did and what's next, from your notes. Claude also uses it without being asked. Ex: before it proposes Redis, it checks whether you ruled that out already.
+
+If you want only one of them, add its name: `proj skill setup rex-proj-checkpoint`.
 
 ## Your first project
 
@@ -160,7 +170,7 @@ Run `proj completion --help` to see the shells that are supported, and `proj com
 proj update
 ```
 
-This installs the latest release, and if you have the `/rex-proj-checkpoint` skill, it updates that too.
+This installs the latest release, and updates each of the [skills](skill.md) that you have installed.
 
 - **From v0.2.0 or older:** there is no `proj update` yet. [Get the program](#get-the-program) again, and use `proj update` from then on.
 - **Built from a clone:** pull, and build again.
@@ -169,10 +179,10 @@ This installs the latest release, and if you have the `/rex-proj-checkpoint` ski
 ## Uninstall
 
 1. Quit every board, a hidden one too, and let any `proj update` finish.
-2. If you have the `/rex-proj-checkpoint` skill in a second config folder, uninstall it there first: `CLAUDE_CONFIG_DIR=FOLDER proj skill uninstall`.
+2. If you have the skills in a second config folder of Claude Code, uninstall them there first: `CLAUDE_CONFIG_DIR=FOLDER proj skill uninstall`.
 3. Run `proj uninstall`. It lists what it deletes and what it leaves, and asks you first.
 
-**Your projects and your sessions stay as they are.** It deletes the `/rex-proj-checkpoint` skill if rex-proj installed it, the files of rex-proj in your cache folder, and the program itself, unless a package manager installed the program.
+**Your projects and your sessions stay as they are.** It deletes the skills that rex-proj installed, the files of rex-proj in your cache folder, and the program itself, unless a package manager installed the program.
 
 Then delete what you added yourself: the lines with `REXPROJ` and `PROJ_NOTIFY` in your shell's startup file, the completion, and what starts the board in Rex's `init.lua`.
 

@@ -102,7 +102,7 @@ func newIn(in io.Reader, out io.Writer, root, name string) (string, error) {
 	list := strings.Join(categories, ", ")
 	switch {
 	case name != "":
-		category, err := existing(root, categories, name)
+		category, err := target(root, categories, name)
 		return filepath.Join(root, category), err
 	case len(categories) == 0:
 		return root, nil
@@ -117,12 +117,21 @@ func newIn(in io.Reader, out io.Writer, root, name string) (string, error) {
 func existing(root string, categories []string, name string) (string, error) {
 	category, known := spelled(root, categories, strings.TrimSuffix(name, "/"))
 	if !known && len(categories) == 0 {
-		return "", noneOf(root, name)
+		return "", fmt.Errorf("there is no category %q, and no other; %s", name, makesCategory(root))
 	}
 	if !known {
 		return "", fmt.Errorf("there is no category %q; there is %s", name, strings.Join(categories, ", "))
 	}
 	return category, nil
+}
+
+// target is existing for a category that a project is to go into, which can be one that is still to be made.
+func target(root string, categories []string, name string) (string, error) {
+	category, err := existing(root, categories, name)
+	if err != nil && len(categories) > 0 {
+		err = fmt.Errorf("%w; %s", err, makesCategory(root))
+	}
+	return category, err
 }
 
 // askCategory has the user pick a category from a numbered list, which ends with a new one.
@@ -168,11 +177,6 @@ func askCategory(in io.Reader, out io.Writer, root string, categories []string) 
 // noCategory is the advice for a workspace without categories.
 func noCategory(root string) error {
 	return fmt.Errorf("there are no categories; %s", makesCategory(root))
-}
-
-// noneOf is the error for a category that is named in such a workspace.
-func noneOf(root, name string) error {
-	return fmt.Errorf("there is no category %q, and no other; %s", name, makesCategory(root))
 }
 
 func makesCategory(root string) string {

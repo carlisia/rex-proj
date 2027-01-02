@@ -34,7 +34,7 @@ type InCloud struct {
 	// Elsewhere is whether it can be on another cloud drive: iCloud did not say that it has it.
 	Elsewhere bool
 
-	// File is the path of the README.md in the project, such as "notes/README.md".
+	// File is the path of the file in the project, such as "notes/README.md".
 	File string
 }
 
@@ -68,7 +68,7 @@ func (e InCloud) Error() string {
 	case e.Why != "":
 		return fmt.Sprintf("%s is still %s: check that this Mac is online, then try again; %s", e.Name, e.Place(), e.Why)
 	}
-	return fmt.Sprintf("%s is still %s; its README.md is being downloaded, so try again in a moment", e.Name, e.Place())
+	return fmt.Sprintf("%s is still %s; its %s is being downloaded, so try again in a moment", e.Name, e.Place(), filepath.Base(e.File))
 }
 
 // CloudDrive is what macOS says and does about files in iCloud.
@@ -187,19 +187,20 @@ func (d *download) run(path string, from CloudDrive, limit time.Duration) {
 			}
 		}
 	}
+	file := "its " + filepath.Base(path)
 	downloads.Lock()
 	switch {
 	case err == nil:
 		delete(downloads.of, path)
 	case !asked:
-		d.why = "macOS was not asked for its README.md yet"
+		d.why = "macOS was not asked for " + file + " yet"
 	case ctx.Err() != nil:
-		d.why = fmt.Sprintf("its README.md did not arrive in %v", limit)
+		d.why = fmt.Sprintf("%s did not arrive in %v", file, limit)
 	default:
 		elsewhere := errors.Is(err, icloud.ErrNotInCloud)
 		// A drive that timed out can take any time at the next read, so that one is made here too.
 		d.foreign = elsewhere && !errors.Is(unread, syscall.ETIMEDOUT)
-		d.why = "macOS did not download its README.md"
+		d.why = "macOS did not download " + file
 		if !elsewhere {
 			d.why += " (" + err.Error() + ")"
 		}
@@ -212,6 +213,14 @@ func (d *download) run(path string, from CloudDrive, limit time.Duration) {
 	downloads.Lock()
 	d.ended = time.Now()
 	downloads.Unlock()
+}
+
+// ahead has a file that is off the disk downloaded while others are read. Those asked for side by side
+// take one limit between them all.
+func ahead(path string) {
+	if Cloud.Missing(path) {
+		request(path)
+	}
 }
 
 // onDisk returns nil for a file that can be read, and has any other downloaded. A file that is not

@@ -1,6 +1,7 @@
 package board
 
 import (
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -291,5 +292,33 @@ func TestAPressOnACardEndsTheQuestion(t *testing.T) {
 	x, y := point(t, m, "press ")
 	if held := pressAt(m, x, y); held.aimed.key != "" || held.selected().Name != "P-005 press" {
 		t.Errorf("a press on another card leaves the question, with %s selected", held.selected().Name)
+	}
+}
+
+// A click on a card shows the message that a question hid, or that an error covered, until the next key.
+func TestAClickOnACardShowsWhatWasHidden(t *testing.T) {
+	for name, hide := range map[string]func(model, tea.Msg) model{
+		"a question": func(m model, outcome tea.Msg) model { return update(strike(m, closeKey), outcome) },
+		"an error": func(m model, outcome tea.Msg) model {
+			m = update(m, outcome)
+			m.cover(errors.New("no look"))
+			return m
+		},
+	} {
+		m, _ := closeBoard(t)
+		m.opts.Open = func(project.Project, bool) (string, error) { return "", errors.New("no tab") }
+		m, open := onTab(t, m, "B1").press(openKey)
+		m = hide(onProjects(m), open())
+		if said := saysNow(m); strings.Contains(said, "no tab") {
+			t.Fatalf("%s does not hide it: %q", name, said)
+		}
+		x, y := point(t, m, "Bread")
+		m = clickedAt(m, x, y)
+		if said := saysNow(m); said != "no tab" {
+			t.Errorf("after %s and a click the footer says %q", name, said)
+		}
+		if m = press(m, "j"); m.message != "" {
+			t.Errorf("after the next key it says %q still", m.message)
+		}
 	}
 }

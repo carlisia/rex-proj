@@ -112,9 +112,29 @@ func newBoard(t *testing.T, statuses map[string]string, opts Options) (model, st
 // created is when newBoard wrote the README.md of each of its projects.
 var created = time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
 
+// update gives the board a message, as Bubble Tea does. Its tests draw with render, and the terminal has
+// what View drew last, so a message that leaves that picture up has to leave the board as it was.
 func update(m model, msg tea.Msg) model {
+	_, turns := msg.(spinMsg) // which changes the picture itself, see draw
+	if m.drawn == nil || turns {
+		next, _ := m.Update(msg)
+		return next.(model)
+	}
+	had := *m.drawn
+	m.drawn.text = "a picture"
 	next, _ := m.Update(msg)
-	return next.(model)
+	after := next.(model)
+	if m.drawn.text == "" {
+		return after
+	}
+	*m.drawn = had
+	before, now := m, after
+	before.clock = time.Now()
+	now.clock = before.clock
+	if before.render() != now.render() {
+		panic(fmt.Sprintf("%T changes the board, and the picture of it stays as it was", msg))
+	}
+	return after
 }
 
 // onItsOwn returns a board for a part of a test that runs beside others. Copies of a board share

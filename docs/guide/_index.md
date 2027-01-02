@@ -13,6 +13,7 @@ The command you type is `proj`.
 - **New here?** [Install rex-proj](install.md), then make [your first project](install.md#your-first-project).
 - **On the board:** see [every key](board/keys.md), the [sessions list](board/sessions.md) and your [projects](board/projects.md).
 - **In a shell:** see [every command](commands.md).
+- **In a session:** see [the two skills](skill.md).
 - **Something missing?** See the [limitations](limitations.md).
 - **Wondering what it does with your files?** See [what rex-proj reads and writes](files.md).
 
@@ -21,6 +22,8 @@ To turn the session you're in into a project, [add the `/rex-proj-checkpoint` sk
 ```text
 /rex-proj-checkpoint
 ```
+
+With that one comes a second skill, [`/rex-proj-vantage`](skill.md#ask-about-your-projects). Ask Claude "what am I working on?" or "what did I do last week?", and it answers from your projects. It also looks there by itself: before Claude proposes Redis, it tells you that you ruled it out in March, and why.
 
 ## Projects and sessions
 

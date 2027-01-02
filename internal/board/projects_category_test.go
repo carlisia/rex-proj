@@ -593,6 +593,20 @@ func TestArchive(t *testing.T) {
 	}
 }
 
+// A session that is open when its project is archived makes the folder again where it was. The board does
+// not ask to archive that one over the first, and says what to do in a terminal of 80 columns too.
+func TestASecondFolderOfAnArchivedProjectIsRefused(t *testing.T) {
+	m, root := filedBoard(t, Options{}, "work/P-001 a", "work/x_Archived/P-001 a")
+	m = update(m, tea.WindowSizeMsg{Width: 80, Height: 30})
+	m = press(m, archiveKey)
+	if said := overKeys(t, m); !strings.HasPrefix(said, "another work/P-001 a is in ") || !strings.HasSuffix(said, "rename one of the two folders, or put them together, by hand") || m.aimed != (aim{}) {
+		t.Errorf("it says %q and asks about %+v", said, m.aimed)
+	}
+	if _, err := os.Stat(filepath.Join(root, "work", "P-001 a", "README.md")); err != nil {
+		t.Error(err)
+	}
+}
+
 // linkedBoard returns the projects view of a board whose one project is a link in personal
 // with this target, beside the folder shed. The category disk is a link to a folder elsewhere.
 func linkedBoard(t *testing.T, target string, folders ...string) (model, string) {

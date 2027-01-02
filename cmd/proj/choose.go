@@ -41,15 +41,15 @@ func isPath(arg string) bool {
 // argument the words in the titles that are left. The shell narrows them down to what is typed.
 // A project whose name alone can mean another one too is offered by its full name.
 func completeProject(_ *cobra.Command, args []string, typed string) ([]string, cobra.ShellCompDirective) {
-	if isPath(typed) {
-		return nil, cobra.ShellCompDirectiveDefault
-	}
 	return completeAmong(func(project.Project) bool { return true }, args, typed)
 }
 
-// completeAmong is completeProject for some of the projects, and for a name that is no path. With
-// categories it offers the projects of those alone.
+// completeAmong is completeProject for some of the projects. With categories it offers the projects of
+// those alone, and no path.
 func completeAmong(wanted func(project.Project) bool, args []string, typed string, categories ...string) ([]string, cobra.ShellCompDirective) {
+	if len(categories) == 0 && isPath(typed) {
+		return nil, cobra.ShellCompDirectiveDefault
+	}
 	root, err := project.Root()
 	if err != nil {
 		return nil, cobra.ShellCompDirectiveNoFileComp
@@ -64,11 +64,21 @@ func completeAmong(wanted func(project.Project) bool, args []string, typed strin
 		// letter case or spelling of its accents than its folder has is offered as typed.
 		in, _, _ := strings.Cut(typed, "/")
 		named, _ := categoryOf(root, typed)
+		// Another project of the same name has the same number. A name without a title, such as "P-003-",
+		// can also be a part of any other.
+		numbered := map[int][]project.Project{}
+		for _, p := range all {
+			numbered[p.Number()] = append(numbered[p.Number()], p)
+		}
 		offer := func(p project.Project) string {
 			if named != "" && p.Category == named {
 				return in + "/" + p.Name
 			}
-			if strings.Contains(typed, "/") || slices.ContainsFunc(all, func(o project.Project) bool {
+			others := numbered[p.Number()]
+			if !p.Named(p.Name) {
+				others = all
+			}
+			if strings.Contains(typed, "/") || slices.ContainsFunc(others, func(o project.Project) bool {
 				return o.Dir != p.Dir && (o.Named(p.Name) || !p.Named(p.Name) && o.Matches([]string{p.Name}))
 			}) {
 				return p.FullName()
@@ -97,12 +107,15 @@ func completeAmong(wanted func(project.Project) bool, args []string, typed strin
 	return offers, cobra.ShellCompDirectiveNoFileComp | cobra.ShellCompDirectiveKeepOrder
 }
 
-// there returns an error for a path that leads nowhere, or out of the workspace. One such as "wrok/26"
-// can be meant for a category, so the error then names the ones there are.
+// there returns an error for a path that leads nowhere, out of the workspace or to a file. One such as
+// "wrok/26" can be meant for a category, so the error then names the ones there are.
 func there(path string) error {
-	_, err := os.Stat(path)
+	info, err := os.Stat(path)
 	if err == nil {
-		return inside(path)
+		if err := inside(path); err != nil || info.IsDir() {
+			return err
+		}
+		return fmt.Errorf("%q is a file, and a project is a folder: write %q", path, filepath.Dir(path))
 	}
 	if _, link := os.Lstat(path); link == nil {
 		// A link is there whatever it leads to, and Load says where one leads that cannot
@@ -152,11 +165,6 @@ func isFolder(path string) bool {
 	return err == nil && info.IsDir()
 }
 
-// noProjects is the advice for a workspace that has none.
-func noProjects(root string) error {
-	return fmt.Errorf("no projects in %s; \"proj new TITLE\" makes one", root)
-}
-
 // nothing returns the error for arguments that name no project, which says how to go on.
 func nothing(root string, args []string) error {
 	project.WaitForCloud(false) // names are enough here
@@ -164,7 +172,7 @@ func nothing(root string, args []string) error {
 	if all, err := project.Find(root, nil); err != nil {
 		return err
 	} else if len(all) == 0 {
-		return noProjects(root)
+		return fmt.Errorf("no projects in %s; \"proj new TITLE\" makes one", root)
 	}
 	switch {
 	case len(args) == 0:
@@ -179,7 +187,13 @@ func nothing(root string, args []string) error {
 		rest := slices.Concat(args[:i], args[i+1:])
 		return fmt.Errorf("no project matches %q; %q is a category, so write %q", strings.Join(args, " "), args[i], args[i]+"/"+strings.Join(rest, " "))
 	}
-	return fmt.Errorf("no project matches %q; \"proj list\" lists them", strings.Join(args, " "))
+	all := strings.Join(args, " ")
+	if _, known := categoryOf(root, all); known && len(args) > 1 {
+		if found, _ := find(root, []string{all}); len(found) > 0 {
+			return fmt.Errorf("no project matches %q as %d words; put it in quotes: %s", all, len(args), quoted(all))
+		}
+	}
+	return fmt.Errorf("no project matches %q; \"proj list\" lists them", all)
 }
 
 // meant returns the projects that the arguments name: the one at a path, or else each that matches, and
@@ -258,8 +272,7 @@ func one(in io.Reader, out io.Writer, args []string, found []project.Project, mi
 	// The ones that the user saw last are the likely ones.
 	categories, _ := project.Categories(root)
 	last := lastCategory(categories)
-	seen := slices.Clone(found)
-	found = append(slices.DeleteFunc(seen, func(p project.Project) bool { return p.Category != last }),
+	found = append(slices.DeleteFunc(slices.Clone(found), func(p project.Project) bool { return p.Category != last }),
 		slices.DeleteFunc(slices.Clone(found), func(p project.Project) bool { return p.Category == last })...)
 
 	lines := bufio.NewReader(in)

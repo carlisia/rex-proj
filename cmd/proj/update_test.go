@@ -178,7 +178,7 @@ func TestUpdatePutsTheLatestReleaseInPlace(t *testing.T) {
 	}
 	out, err = updated()
 	if err != nil || !strings.HasPrefix(out, "updating to v0.3.0, which has to be downloaded first\nupdated: "+file+" from v0.2.0 to v0.3.0\n") ||
-		!strings.Contains(out, "the /rex-proj-checkpoint skill is not installed; to install it: proj skill setup") {
+		!strings.Contains(out, "the skills /rex-proj-checkpoint and /rex-proj-vantage are not installed; to install them: proj skill setup\n") {
 		t.Errorf("update: %q, %v", out, err)
 	}
 	if textOf(t, file) != projOf(t, "v0.3.0") {
@@ -257,7 +257,7 @@ func TestUpdateThatFailsLeavesTheProgram(t *testing.T) {
 			}
 			hub, file := updateWorld(t, "v0.2.0")
 			_, skillFile := skillPlace(t)
-			put(t, skillFile, skillCopy()+"mine\n")
+			put(t, skillFile, skillCopy(checkpointSkill)+"mine\n")
 			t.Cleanup(func() {
 				flush, runLimit = project.Flush, time.Minute
 				_ = os.Chmod(filepath.Dir(file), 0o755)
@@ -269,7 +269,7 @@ func TestUpdateThatFailsLeavesTheProgram(t *testing.T) {
 					t.Errorf("%q, %v; want %q", out, err, says)
 				}
 			}
-			if textOf(t, file) != projOf(t, "v0.2.0") || textOf(t, skillFile) != skillCopy()+"mine\n" {
+			if textOf(t, file) != projOf(t, "v0.2.0") || textOf(t, skillFile) != skillCopy(checkpointSkill)+"mine\n" {
 				t.Error("the program or the skill was changed")
 			}
 			alone(t, file)
@@ -368,9 +368,9 @@ func TestUpdateRefreshesTheSkill(t *testing.T) {
 			before, state, says string
 			keeps               bool
 		}{
-			"current":  {skillCopy(), "current", "the /rex-proj-checkpoint skill is up to date", false},
+			"current":  {skillCopy(checkpointSkill), "current", "the /rex-proj-checkpoint skill is up to date", false},
 			"outdated": {older, "current", "updated the /rex-proj-checkpoint skill", true},
-			"edited":   {skillCopy() + "mine\n", "current", "updated the /rex-proj-checkpoint skill", true},
+			"edited":   {skillCopy(checkpointSkill) + "mine\n", "current", "updated the /rex-proj-checkpoint skill", true},
 			// As go install or an update that failed at the skill leaves it.
 			"of another version": {copyOfAnother(), "current", "updated the /rex-proj-checkpoint skill", false},
 			"foreign":            {ownSkill, "foreign", "left alone, since rex-proj did not install it", false},
@@ -404,9 +404,9 @@ func TestUpdateRefreshesTheSkill(t *testing.T) {
 func TestUpdateReplacesItsOwnSkillWithoutACopy(t *testing.T) {
 	hub, _ := updateWorld(t, "v0.2.0")
 	_, file := skillPlace(t)
-	put(t, file, skillCopy())
-	next := "#!/bin/sh\ncase \"$1 $2\" in\n--version*) echo proj version v0.3.0;;\n'skill status') echo 'outdated     x';;\n" +
-		"'skill setup') echo next >\"$CLAUDE_CONFIG_DIR/skills/rex-proj-checkpoint/SKILL.md\";;\nesac\n"
+	put(t, file, skillCopy(checkpointSkill))
+	next := "#!/bin/sh\ncase \"$1 $2\" in\n--version*) echo proj version v0.3.0;;\n'skill status') echo 'outdated     rex-proj-checkpoint  x';;\n" +
+		"'skill setup') echo next >\"$CLAUDE_CONFIG_DIR/skills/$3/SKILL.md\";;\nesac\n"
 	hub.release(t, "v0.3.0", next)
 	if out, err := updated(); err != nil || !strings.Contains(out, "updated the /rex-proj-checkpoint skill") {
 		t.Errorf("%q, %v", out, err)
@@ -420,13 +420,73 @@ func TestUpdateReplacesItsOwnSkillWithoutACopy(t *testing.T) {
 func TestUpdateSaysWhenTheSkillIsLeftBehind(t *testing.T) {
 	hub, file := updateWorld(t, "v0.2.0")
 	_, skillFile := skillPlace(t)
-	put(t, skillFile, skillCopy())
+	put(t, skillFile, skillCopy(checkpointSkill))
 	hub.release(t, "v0.3.0", "#!/bin/sh\n[ \"$1\" = --version ] && echo proj version v0.3.0 && exit\necho 'Error: no room' >&2\nexit 1\n")
 	out, err := updated()
-	if err == nil || !strings.Contains(out, "updated: "+file) || err.Error() != "the /rex-proj-checkpoint skill was not updated: no room; to update it: proj skill setup" {
+	if err == nil || !strings.Contains(out, "updated: "+file) || err.Error() != "the /rex-proj-checkpoint skill was not updated: no room; to update it: proj skill setup rex-proj-checkpoint" {
 		t.Errorf("%q, %v", out, err)
 	}
-	if textOf(t, skillFile) != skillCopy() {
+	if textOf(t, skillFile) != skillCopy(checkpointSkill) {
 		t.Error("the skill was changed")
 	}
+}
+
+// Each skill is updated for itself: one that is not there is not installed, and one that is left alone
+// or that fails does not stop the other.
+func TestUpdateUpdatesEachSkillThatIsInstalled(t *testing.T) {
+	older := map[string]string{checkpointSkill: copyOfAnother(), vantageSkill: skillCopy(vantageSkill) + "mine\n"}
+	for _, name := range skillNames {
+		t.Run(name+" alone", func(t *testing.T) {
+			updateWorld(t, "v0.2.0")
+			file, other := skillFile(name), skillFile(otherSkill(name))
+			put(t, file, older[name])
+			out, err := updated()
+			if err != nil || !strings.Contains(out, "updated the /"+name+" skill: "+filepath.Dir(file)+"\n") ||
+				strings.Count(out, "not installed") != 1 ||
+				!strings.HasSuffix(out, "the /"+otherSkill(name)+" skill is not installed; to install it: proj skill setup "+otherSkill(name)+"\n") {
+				t.Errorf("%q, %v", out, err)
+			}
+			if textOf(t, file) != skillCopy(name) || onDisk(t, filepath.Dir(other)) {
+				t.Errorf("the skills are not as they should be: %s", tree(t, os.Getenv("CLAUDE_CONFIG_DIR")))
+			}
+		})
+		t.Run("a link for "+name, func(t *testing.T) {
+			updateWorld(t, "v0.2.0")
+			linkSkill(t, name)
+			other := otherSkill(name)
+			put(t, skillFile(other), older[other])
+			out, err := updated()
+			if err != nil || !strings.Contains(out, "the /"+name+" skill is left alone, since rex-proj did not install it: ") ||
+				!strings.Contains(out, "updated the /"+other+" skill") || textOf(t, skillFile(other)) != skillCopy(other) {
+				t.Errorf("%q, %v", out, err)
+			}
+		})
+		t.Run("no room for "+name, func(t *testing.T) {
+			hub, _ := updateWorld(t, "v0.2.0")
+			for _, each := range skillNames {
+				put(t, skillFile(each), older[each])
+			}
+			hub.release(t, "v0.3.0", strings.Replace(projOf(t, "v0.3.0"), "#!/bin/sh\n",
+				"#!/bin/sh\n[ \"$2 $3\" = 'setup "+name+"' ] && echo 'Error: no room' >&2 && exit 1\n", 1))
+			out, err := updated()
+			if err == nil || err.Error() != "the /"+name+" skill was not updated: no room; to update it: proj skill setup "+name {
+				t.Errorf("%q, %v", out, err)
+			}
+			if textOf(t, skillFile(name)) != older[name] || textOf(t, skillFile(otherSkill(name))) != skillCopy(otherSkill(name)) {
+				t.Errorf("the skill that failed was changed, or the other was not updated: %q", out)
+			}
+		})
+	}
+	t.Run("both, where one is up to date", func(t *testing.T) {
+		updateWorld(t, "v0.2.0")
+		put(t, skillFile(checkpointSkill), skillCopy(checkpointSkill))
+		put(t, skillFile(vantageSkill), older[vantageSkill])
+		out, err := updated()
+		kept, _ := filepath.Glob(filepath.Join(filepath.Dir(skillFile(vantageSkill)), keptName+"*.md"))
+		if err != nil || len(kept) != 1 || textOf(t, kept[0]) != older[vantageSkill] ||
+			!strings.Contains(out, "the /rex-proj-checkpoint skill is up to date: ") || strings.Contains(out, "not installed") ||
+			!strings.Contains(out, "the /rex-proj-vantage skill may have changes of yours; as it was, it is kept in "+kept[0]+"\nupdated the /rex-proj-vantage skill: ") {
+			t.Errorf("%q, %v; kept %q", out, err, kept)
+		}
+	})
 }

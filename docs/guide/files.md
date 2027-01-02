@@ -28,15 +28,15 @@ To report a security problem, see [Security](https://github.com/carlisia/rex-pro
 
 ## What it writes
 
-**In your workspace:** your project folders, and the [properties](#the-properties-of-a-project) at the top of each project's `README.md`. Your own text in that file stays as it is. The `/rex-proj-checkpoint` skill puts its checkpoint in the project's folder, or in a subfolder named `checkpoint` if the folder has files of yours.
+**In your workspace:** your project folders, and the [properties](#the-properties-of-a-project) at the top of each project's `README.md`. Your own text in that file stays as it is. The `/rex-proj-checkpoint` skill puts its checkpoint in the project's folder, or in a subfolder named `checkpoint` if the folder has files of yours. `/rex-proj-vantage write-log` adds entries to a project's `log.md`, once you say yes to them.
 
 **In your cache folder** (`~/Library/Caches/proj` on macOS): which answers you've read and what you cleared, what the board showed last, the usage limits, the workers, the alerts of the last day, and a copy of each checkpoint's entries.
 
-**In Claude Code's folder:** the `/rex-proj-checkpoint` skill, if you install it.
+**In Claude Code's folder:** the `/rex-proj-checkpoint` and `/rex-proj-vantage` skills, if you install them.
 
 **In Rex:** `proj` opens, closes and shows tabs when you ask it to. `c` marks a tab as read or unread, `/rex-proj-checkpoint` names the session's tab after the project, and a board sends Rex the number of sessions that need you.
 
-`proj update` replaces the program and the skill. If the skill may have changes of yours, it keeps that text in a file beside it.
+`proj update` replaces the program, and each skill that rex-proj installed. If a skill may have changes of yours, it keeps that text in a file beside it.
 
 ## What it reads
 
@@ -67,6 +67,12 @@ It runs nothing else on its own. It opens, closes or moves something only if you
 When you type `/rex-proj-checkpoint`, the agent in your session writes the checkpoint. It follows the steps in [`SKILL.md`](https://github.com/carlisia/rex-proj/blob/main/skills/rex-proj-checkpoint/SKILL.md), with the permissions you gave it, and it writes only in your workspace.
 
 `proj` then compares the notes before and after, and names any decision, dead end or instruction of yours that is missing. But it compares only the words. **If a sentence has the same words with a different meaning, you get no warning.**
+
+## What your agent reads for you
+
+With the `/rex-proj-vantage` skill, the agent in your session runs `proj` and reads your notes to answer you. For `write-log`, and for the standup of a day that you didn't log, it also reads your Claude Code sessions and your commits of those days. They are on your computer already, and what the agent reads becomes part of your conversation with it.
+
+If you have GitHub's `gh` command and you're signed in, the agent also asks GitHub for your issues and pull requests of those days. That's the only request that the skill makes.
 
 ## The properties of a project
 

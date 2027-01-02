@@ -230,3 +230,16 @@ func TestAgo(t *testing.T) {
 		}
 	}
 }
+
+// A young checkpoint has one entry.
+func TestRecordSaysThatTheOneEntryIsStillThere(t *testing.T) {
+	w := newWorld(t)
+	w.session(other)
+	w.decisions("## Settled Decisions\n\n" + courier)
+	if out, err := w.proj(other, "checkpoint", "begin", w.p.Dir); err != nil {
+		t.Fatalf("begin: %v\n%s", err, out)
+	}
+	if out, err := w.proj(other, "record", w.p.Dir); err != nil || !strings.HasSuffix(out, "\nthe 1 entry from before this checkpoint is still there\n") {
+		t.Errorf("record: %v\n%s", err, out)
+	}
+}

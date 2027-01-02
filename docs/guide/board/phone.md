@@ -10,13 +10,16 @@ You don't need to install rex-proj on the phone.
 
 ## Connect your phone
 
-Get [Rex for iPhone and iPad](https://apps.apple.com/app/id6813649254), which is free, and update Rex on your Mac. Then connect them in one of these two ways.
-
-**With Tailscale:** on your Mac, run `Pair Device with QR Code...` from Rex's command palette. It takes you through signing in, and then shows a code to scan with your phone.
-
-**Without a Tailscale account:** choose `I Don't Have Tailscale` when Rex's first-run guide offers to pair your phone. If you already went through that guide, there's an experimental setting for it: turn on `Use Superlogical Networking` in Settings, under Developer, with Developer Mode on. This needs Rex 1.0.2 or later on your Mac.
+Get [Rex for iPhone and iPad](https://apps.apple.com/app/id6813649254), which is free, and update Rex on your Mac. Then run `Pair Device with QR Code...` from the command palette of Rex on your Mac. It takes you through signing in to Tailscale, and then shows a code to scan with your phone.
 
 **Pair only your own devices,** since a paired device can use your terminal.
+
+<details>
+<summary>If you don't have a Tailscale account</summary>
+
+Choose `I Don't Have Tailscale` when Rex's first-run guide offers to pair your phone. If you already went through that guide, there's an experimental setting for it: turn on `Use Superlogical Networking` in Settings, under Developer, with Developer Mode on. This needs Rex 1.0.2 or later on your Mac.
+
+</details>
 
 Rex can be reached over SSH and other networks too. See [Remote Access](https://www.superlogical.com/rex/docs/linux/remote-access) in its docs.
 

@@ -65,7 +65,10 @@ The colors change early, so that you have time to slow down:
 
 While a board is open, even a hidden board, rex-proj gets new figures from each provider every 5 minutes. To do that, it runs the provider's own command, which uses the sign-in that you already have. **These commands don't start a conversation, and rex-proj never reads your tokens.**
 
-Some of these commands change files of their own:
+Some of these commands change files in their own folders, such as logs and caches.
+
+<details>
+<summary>What each command changes</summary>
 
 | Command                      | What it changes in its own folders                                |
 | ---------------------------- | ----------------------------------------------------------------- |
@@ -78,6 +81,8 @@ Some of these commands change files of their own:
 Copilot also writes a log each time, in a temporary folder that rex-proj deletes afterwards.
 
 If you have another program that is also named `grok`, rex-proj runs that program with `usage --json` too, but the board shows nothing from it.
+
+</details>
 
 rex-proj saves the figures in your cache folder (`~/Library/Caches/proj` on macOS), without your account or email.
 

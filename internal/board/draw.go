@@ -274,15 +274,15 @@ func hasBackground(s lipgloss.Style) bool {
 	return !none
 }
 
-// mix puts a share of a color into the terminal's background. It is nil while that is
+// mix puts codeShare of a color into the terminal's background. It is nil while that is
 // unknown, which leaves a fill out.
-func (m model) mix(with color.RGBA, share float64) color.Color {
+func (m model) mix(with color.RGBA) color.Color {
 	if m.background == nil {
 		return nil
 	}
 	r, g, b, _ := m.background.RGBA()
 	part := func(from uint32, to uint8) uint8 {
-		return uint8(float64(from>>8)*(1-share) + float64(to)*share)
+		return uint8(float64(from>>8)*(1-codeShare) + float64(to)*codeShare)
 	}
 	return color.RGBA{part(r, with.R), part(g, with.G), part(b, with.B), 0xff}
 }

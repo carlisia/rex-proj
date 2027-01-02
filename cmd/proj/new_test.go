@@ -33,20 +33,6 @@ func TestNewTakesATitleWithoutQuotes(t *testing.T) {
 	}
 }
 
-func TestNewNamesAProjectWithTheSameTitle(t *testing.T) {
-	newWorld(t)
-	for title, want := range map[string]string{"X": "note: P-001 x has the same title, so this one is \"X 2\"\n", "y": ""} {
-		cmd := newCmd()
-		var out, notes strings.Builder
-		cmd.SetOut(&out)
-		cmd.SetErr(&notes)
-		cmd.SetArgs([]string{title})
-		if err := cmd.Execute(); err != nil || notes.String() != want || strings.Count(out.String(), "\n") != 1 {
-			t.Errorf("%s: out = %q, notes = %q, %v", title, out.String(), notes.String(), err)
-		}
-	}
-}
-
 func TestNewMakesTheFirstProjectOfAWorkspace(t *testing.T) {
 	newWorld(t)
 	workspace := t.TempDir()

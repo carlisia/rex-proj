@@ -63,13 +63,6 @@ func TestRecordSaysWhatChanged(t *testing.T) {
 	if out, err = w.record(other, "1"); err != nil || !strings.Contains(out, "\nP-002 y resumes this session too\n") {
 		t.Errorf("shared: out = %q, %v", out, err)
 	}
-	repo := t.TempDir()
-	if out, err = w.record(other, repo); err == nil || !strings.Contains(err.Error(), "is not in your workspace, "+root) {
-		t.Errorf("elsewhere: out = %q, %v", out, err)
-	}
-	if left, err := os.ReadDir(repo); err != nil || len(left) > 0 {
-		t.Errorf("elsewhere: %v, %v, want nothing written", left, err)
-	}
 }
 
 func TestRecordOffersTheWayBack(t *testing.T) {
@@ -100,8 +93,10 @@ func TestRecordOffersNoWayBackToASessionThatIsGone(t *testing.T) {
 
 func TestRecordOutsideClaudeCode(t *testing.T) {
 	w := newWorld(t)
-	if _, err := w.record("", "1", "x"); err == nil || !strings.Contains(err.Error(), "\"! proj record 1 x\"") {
-		t.Errorf("err = %v, want one that says where it works", err)
+	// A shell reads the command, so a name in it is quoted.
+	want := `"! proj record '1' 'R&D' 'it'"'"'s'"`
+	if _, err := w.record("", "1", "R&D", "it's"); err == nil || !strings.Contains(err.Error(), want) {
+		t.Errorf("err = %v, want one that says where it works: %s", err, want)
 	}
 	w.write(filepath.Join(w.p.Dir, "c-2", "README.md"), "# C\n")
 	if out, err := w.record("", filepath.Join(w.p.Dir, "c-2")); err != nil || strings.Contains(out, "recorded session") {
@@ -155,7 +150,7 @@ func TestRecordNoneUnlinks(t *testing.T) {
 			t.Fatal(err)
 		}
 		out, err := w.record(old, arg, "--session", "none")
-		if err != nil || out != "P-001 x has no session now\n" || w.load(w.p.Dir).Session != "" {
+		if err != nil || out != "P-001 x has no session now\nto go back to the session before it:\nproj record 'P-001' --session "+old+"\n" || w.load(w.p.Dir).Session != "" {
 			t.Errorf("%s: out = %q, %v, p = %+v", arg, out, err, w.load(w.p.Dir))
 		}
 	}
@@ -287,12 +282,77 @@ func TestNoCommandTakesAProjectFromElsewhere(t *testing.T) {
 			cmd.SetArgs(append([]string{dir}, args...))
 			cmd.SetOut(io.Discard)
 			cmd.SetErr(io.Discard)
-			if err := cmd.Execute(); err == nil || !strings.Contains(err.Error(), "is not in your workspace") {
+			if err := cmd.Execute(); err == nil || !strings.Contains(err.Error(), "is not in your workspace, "+filepath.Dir(w.p.Dir)) {
 				t.Errorf("err = %v, want one that says it is not in the workspace", err)
 			}
 			if got, err := os.ReadFile(filepath.Join(dir, "README.md")); err != nil || string(got) != text {
 				t.Errorf("README.md = %q, %v, want it as it was", got, err)
 			}
 		})
+	}
+}
+
+// The workspace, a category and an archived folder are no project, so no session and no
+// checkpoint goes into one. One that has a session can be unlinked.
+func TestNoSessionGoesIntoAFolderForProjects(t *testing.T) {
+	w := newWorld(t)
+	root := w.filed("work", "work/P-002 y", "work/x_Archived/P-003 z")
+	t.Chdir(root)
+	for _, dir := range []string{"work/", "./work", filepath.Join(root, "work"), "work/x_Archived", ".", root} {
+		readme := filepath.Join(dir, "README.md")
+		if out, err := w.record(old, dir); err == nil || strings.Contains(out, "recorded") || !strings.Contains(err.Error(), "is a folder for projects") {
+			t.Errorf("record %s: out = %q, %v", dir, out, err)
+		}
+		if _, err := os.Stat(readme); err == nil {
+			t.Errorf("record %s wrote %s", dir, readme)
+		}
+		if out, _, err := ran(checkpointBeginCmd(), dir); err == nil || out != "" || !strings.Contains(err.Error(), "is a folder for projects") {
+			t.Errorf("begin %s: out = %q, %v", dir, out, err)
+		}
+	}
+	w.write(filepath.Join(root, "work", "README.md"), "---\nclaude_session: "+old+"\n---\n")
+	if out, err := w.record(old, "work/", "--session", "none"); err != nil || !strings.Contains(out, "work has no session now") {
+		t.Errorf("none: out = %q, %v", out, err)
+	}
+	// A folder of another kind in there is taken as it is.
+	w.write(filepath.Join(root, "work", "notes", "README.md"), "# N\n")
+	if out, err := w.record(old, "work/notes"); err != nil || !strings.Contains(out, "recorded session") {
+		t.Errorf("notes: out = %q, %v", out, err)
+	}
+}
+
+// A number finds an archived project too, so a record says when the project is not on the board.
+func TestRecordSaysThatAProjectIsArchived(t *testing.T) {
+	w := newWorld(t)
+	w.filed("work", "work/P-007 old one", "work/P-008 new one")
+	if _, _, err := ran(archiveCmd(), "7"); err != nil {
+		t.Fatal(err)
+	}
+	const says = "\nit is archived, so it is not on the board; to have it there, run: proj unarchive 'work/P-007 old one'\n"
+	if out, err := w.record(old, "7"); err != nil || !strings.Contains(out, says) {
+		t.Errorf("archived: out = %q, %v; want %q", out, err, says)
+	}
+	if out, err := w.record(old, "8"); err != nil || strings.Contains(out, "archived") {
+		t.Errorf("on the board: out = %q, %v", out, err)
+	}
+}
+
+// A number or words only link the session, and the answer says so of the checkpoint that there is. It
+// comes right below the record, where the board looks for it.
+func TestRecordSaysThatALinkSavedNoCheckpoint(t *testing.T) {
+	const line = "\nits checkpoint is as it was\n"
+	w := newWorld(t)
+	for _, test := range []struct {
+		arg  string
+		want bool
+	}{{"1", true}, {"x", true}, {w.p.Name, true}, {w.p.Dir, false}} {
+		out, err := w.record(old, test.arg)
+		if at := strings.Index(out, line); err != nil || (at >= 0) != test.want || test.want && at != strings.Index(out, "\n") {
+			t.Errorf("record %s: %v\n%s", test.arg, err, out)
+		}
+	}
+	w.write(filepath.Join(w.p.Dir, "README.md"), "---\nstatus: active\n---\n")
+	if out, err := w.record(old, "1"); err != nil || strings.Contains(out, "as it was") || !strings.Contains(out, ", checkpoint none\n") {
+		t.Errorf("without a checkpoint: %v\n%s", err, out)
 	}
 }

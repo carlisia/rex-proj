@@ -12,6 +12,17 @@ import (
 // name nobody, and the notice of a task or a message of another session names another kind.
 var sentMark = []byte(`"origin":{"kind":"human"`)
 
+// LastSent returns when the user last sent a message in a session. It is zero for a session
+// without one.
+func LastSent(session string) (time.Time, error) {
+	f, size, err := openTranscript(session)
+	if err != nil {
+		return time.Time{}, err
+	}
+	defer f.Close()
+	return sentBefore(f, 0, size), nil
+}
+
 // sentBefore returns when the user sent the newest of the messages whose mark is in the bytes
 // of a transcript from start to end. It is zero when there is none.
 func sentBefore(f io.ReaderAt, start, end int64) (at time.Time) {

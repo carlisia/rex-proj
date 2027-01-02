@@ -48,8 +48,6 @@ With `s`, the board types `/rex-proj-checkpoint` and the project's number in the
 
 But if the session asks you something, fails or saves nothing, or if you type in it, the tab stays open and the board tells you why.
 
-If Rex stops responding while the board types, a part of `/rex-proj-checkpoint` can be left in the session's prompt. The board tells you to check.
-
 <details>
 <summary>When s isn't offered</summary>
 
@@ -71,7 +69,7 @@ If you hide the board while it waits for the checkpoint, it still closes the tab
 
 - **Something changed after the board asked you:** the session started to work, you typed in its prompt, or you opened another pane in that tab. The tab stays open, and the board tells you.
 - **Another program is running in front of the agent in that tab.** Ex: you pressed `ctrl+z` and started an editor. Close that editor, or go back to the agent with `fg`, and press `d` again.
-- **Rex doesn't respond:** the board has no way to check whether the tab closed. Check in Rex.
+- **Rex doesn't respond:** the board has no way to check whether the tab closed. Check in Rex. If this happens while the board types `/rex-proj-checkpoint`, check the session's prompt too: a part of it can be left there.
 
 </details>
 

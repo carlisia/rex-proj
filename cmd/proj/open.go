@@ -55,11 +55,14 @@ func openCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
+			home, err := project.Containing(p)
+			if err != nil {
+				return err
+			}
 			// A folder inside a project is a checkpoint to start from, and has no session to resume.
-			if !fresh {
-				if p, err = project.Containing(p); err != nil {
-					return err
-				}
+			// The project itself can go by the path of a folder that a link in the workspace leads to.
+			if !fresh || project.Same(home.Dir, p.Dir) {
+				p = home
 			}
 			if err := open(cmd.OutOrStdout(), sessions.OpenSessions, p, fresh); err != nil {
 				return err
@@ -398,7 +401,21 @@ func startFresh(out io.Writer, p project.Project, note string) error {
 			"then the files it points to as you need them.", p.Checkpoint))
 	}
 	return launch(out, p, cwd, note, session, command, func() error {
-		_, err := project.Record(root, start, session, cwd, resumable)
+		// The checkpoint can be in another folder than the project, and the session is of this project.
+		// A link in the project can lead there too.
+		home, err := filepath.EvalSymlinks(p.Dir)
+		if err != nil {
+			return err
+		}
+		from, err := filepath.EvalSymlinks(start)
+		if err != nil {
+			return err
+		}
+		if in, err := filepath.Rel(home, from); err != nil || !filepath.IsLocal(in) {
+			_, err := p.SetSession(session, cwd, resumable)
+			return err
+		}
+		_, err = project.Record(root, start, session, cwd, resumable)
 		return err
 	})
 }

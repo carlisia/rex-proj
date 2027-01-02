@@ -171,3 +171,44 @@ func TestCommandsSayPlainText(t *testing.T) {
 		t.Errorf("the lines of a table: %q, %v", out, err)
 	}
 }
+
+// The error for a file in a project gives the folder to write in its place. "proj record" takes a README.md.
+func TestAPathToAFileSaysToWriteItsFolder(t *testing.T) {
+	w := newWorld(t)
+	w.filed("work", "work/P-002 y")
+	readme, log := filepath.Join(w.p.Dir, "README.md"), filepath.Join(w.p.Dir, "log.md")
+	w.write(readme, "# X\n")
+	w.write(log, "# Log\n")
+	for name, test := range map[string]struct {
+		cmd  *cobra.Command
+		args []string
+	}{
+		"list": {listCmd(), []string{readme}}, "next": {nextCmd(), []string{readme}}, "log": {logCmd(), []string{log}},
+		"standup": {standupCmd(), []string{log}}, "open": {openCmd(), []string{readme}}, "archive": {archiveCmd(), []string{log}},
+		"unarchive": {unarchiveCmd(), []string{readme}}, "move": {moveCmd(), []string{readme, "work"}},
+		"record": {recordCmd(), []string{log, "--session", old}}, "unlink": {recordCmd(), []string{log, "--session", "none"}},
+	} {
+		want := fmt.Sprintf("%q is a file, and a project is a folder: write %q", test.args[0], w.p.Dir)
+		if out, _, err := ran(test.cmd, test.args...); err == nil || out != "" || err.Error() != want {
+			t.Errorf("%s: %q, %v; want %q", name, out, err, want)
+		}
+	}
+}
+
+// Who names a category that is not there can mean a new one.
+func TestAMissingCategorySaysWhatMakesOne(t *testing.T) {
+	w := newWorld(t)
+	root := w.filed("work", "work/P-002 y")
+	want := `there is no category "research"; there is work; a folder in ` + root + " makes one, unless"
+	for name, test := range map[string]struct {
+		cmd  *cobra.Command
+		args []string
+	}{
+		"move": {moveCmd(), []string{"work/2", "research"}},
+		"new":  {newCmd(), []string{"--category", "research", "x"}},
+	} {
+		if out, _, err := ran(test.cmd, test.args...); err == nil || out != "" || !strings.HasPrefix(err.Error(), want) {
+			t.Errorf("%s: %q, %v; want an error that starts with %q", name, out, err, want)
+		}
+	}
+}

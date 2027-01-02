@@ -21,7 +21,7 @@ func says(minute int, id, stop string) string {
 }
 
 func recorded(minute int, session, readme string) string {
-	return at(minute, `"type":"user","message":{"content":[{"type":"tool_result","content":"recorded session %s (~/x (y)) in %s\nP-001 x: status active"}]}`, session, readme)
+	return at(minute, `"type":"user","message":{"content":[{"type":"tool_result","content":"recorded session %s (~/x (y)) in %s\nP-001 x: status active, checkpoint README.md"}]}`, session, readme)
 }
 
 func TestAfter(t *testing.T) {
@@ -77,5 +77,44 @@ func TestAfter(t *testing.T) {
 	}
 	if _, _, err := LastRecord("gone"); err == nil {
 		t.Error("no error for a session without a transcript")
+	}
+}
+
+// The line below a record says whether it is of a checkpoint. Cut off, the record can be either.
+func TestTheRecordOfALinkIsNoCheckpoint(t *testing.T) {
+	const (
+		first  = "recorded session s1 (/x) in /w/P-001 x/README.md\n"
+		status = "P-001 x: status active, checkpoint c-1/README.md\n"
+		saved  = first + status
+		link   = "recorded session s1 (/x) in /w/P-002 y/README.md\nits checkpoint is as it was\nP-002 y: status active, checkpoint README.md\n"
+	)
+	for name, tt := range map[string]struct {
+		text       string
+		last, came bool // whether LastRecord and WhatCameAfter find the one of P-001
+	}{
+		"a checkpoint":                    {saved, true, true},
+		"a link":                          {link, false, false},
+		"a link, without a checkpoint":    {first + "P-001 x: status active, checkpoint none\n", false, false},
+		"a checkpoint, then a link":       {saved + link, true, true},
+		"a link, then a checkpoint":       {link + saved, true, true},
+		"cut":                             {strings.TrimSuffix(first, "\n"), false, true},
+		"cut, with other output below":    {first + "On branch main\n", false, true},
+		"a checkpoint, then one cut":      {saved + first, true, true},
+		"with Windows line ends":          {strings.ReplaceAll(saved, "\n", "\r\n"), true, true},
+		"a link, with Windows line ends":  {strings.ReplaceAll(link, "\n", "\r\n"), false, false},
+		"the link of another session":     {saved + strings.ReplaceAll(link, "s1", "s2"), true, true},
+		"a project named as one without":  {first + "P-001 x, checkpoint none: status active, checkpoint README.md\n", true, true},
+		"the line of a link further down": {saved + "all 2 entries from before this checkpoint are still there\nits checkpoint is as it was\n", true, true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			writeTranscript(t, at(1, `"type":"user","message":{"content":[{"type":"tool_result","content":%q}]}`, tt.text))
+			want := map[bool]string{true: "/w/P-001 x/README.md"}
+			if when, readme, err := LastRecord("s1"); err != nil || readme != want[tt.last] || when.IsZero() == tt.last {
+				t.Errorf("the last record is of %v in %q, %v; want it in %q", when, readme, err, want[tt.last])
+			}
+			if after, err := WhatCameAfter("s1", time.Time{}); err != nil || after.Readme != want[tt.came] || after.Recorded != tt.came {
+				t.Errorf("after: %+v, %v; want one in %q", after, err, want[tt.came])
+			}
+		})
 	}
 }

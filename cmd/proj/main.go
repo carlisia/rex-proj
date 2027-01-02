@@ -6,7 +6,9 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"slices"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/spf13/cobra"
 
@@ -24,8 +26,8 @@ func main() {
 		SilenceUsage: true,
 	}
 	root.Version = version()
-	root.SetOut(plainText{os.Stdout})
-	root.SetErr(plainText{os.Stderr})
+	root.SetOut(&plainText{to: os.Stdout})
+	root.SetErr(&plainText{to: os.Stderr})
 	root.SetFlagErrorFunc(func(cmd *cobra.Command, err error) error {
 		return fmt.Errorf("%w\n\n%s takes:\n%s", err, cmd.CommandPath(), strings.TrimRight(cmd.Flags().FlagUsagesWrapped(helpWidth), "\n"))
 	})
@@ -35,6 +37,7 @@ func main() {
 		commands  []*cobra.Command
 	}{
 		{"projects", "Projects:", []*cobra.Command{newCmd(), openCmd(), listCmd(), moveCmd(), archiveCmd(), unarchiveCmd(), categoriesCmd()}},
+		{"notes", "Your notes:", []*cobra.Command{nextCmd(), logCmd(), standupCmd()}},
 		{"board", "The board:", []*cobra.Command{boardCmd()}},
 		{"agents", "For agents and scripts:", []*cobra.Command{recordCmd(), checkpointCmd(), workerCmd()}},
 		{"itself", "rex-proj itself:", []*cobra.Command{skillCmd(), updateCmd(), uninstallCmd()}},
@@ -61,6 +64,11 @@ func main() {
 			cmd.Long = before + after
 		}
 	}
+	if zsh, _, err := root.Find([]string{"completion", "zsh"}); err == nil {
+		// Every Mac has zsh, and the folder that cobra writes to is there only with Homebrew.
+		zsh.Long = strings.Replace(zsh.Long, "proj completion zsh > $(brew --prefix)/share/zsh/site-functions/_proj",
+			"echo 'source <(proj completion zsh)' >> ~/.zshrc", 1)
+	}
 	for _, cmd := range root.Commands() {
 		if cmd.HasSubCommands() {
 			cmd.Args, cmd.RunE, cmd.DisableFlagsInUseLine = cobra.ArbitraryArgs, group, true
@@ -73,15 +81,26 @@ func main() {
 
 // plainText writes what a command says without anything that a terminal obeys but the ends of lines and
 // tabs. A NUL, which ends a path for another program, is nothing to a terminal. The name of a folder, a README.md and the error of another program can each have such.
-type plainText struct{ to io.Writer }
+type plainText struct {
+	to  io.Writer
+	cut []byte // the start of a character that the next Write has the rest of, as a full buffer leaves it
+}
 
-func (p plainText) Write(said []byte) (int, error) {
+func (p *plainText) Write(said []byte) (int, error) {
+	all := append(p.cut, said...)
+	whole := len(all)
+	for i := max(0, whole-utf8.UTFMax+1); i < whole; i++ {
+		if !utf8.FullRune(all[i:]) {
+			whole = i
+		}
+	}
+	p.cut = slices.Clone(all[whole:])
 	_, err := io.WriteString(p.to, strings.Map(func(r rune) rune {
-		if r != '\n' && r != '\t' && r != 0 && text.Shown(string(r)) == "" {
+		if r != '\n' && r != '\t' && r != 0 && text.Obeyed(r) {
 			return -1
 		}
 		return r
-	}, string(said)))
+	}, string(all[:whole])))
 	return len(said), err
 }
 
@@ -143,5 +162,7 @@ Files:
   ~/Library/Caches/proj/            What the board remembers, the workers, a
                                     copy of each checkpoint's entries and
                                     the usage limits
-  ~/.claude/skills/rex-proj-checkpoint/  The checkpoint skill, once
-                                    "proj skill setup" has installed it`
+  ~/.claude/skills/rex-proj-checkpoint/
+  ~/.claude/skills/rex-proj-vantage/
+                                    The skills of rex-proj, once "proj skill
+                                    setup" has installed them`

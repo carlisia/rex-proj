@@ -81,7 +81,7 @@ func (d *drive) all() []string {
 	return slices.Sorted(slices.Values(d.asked))
 }
 
-// settled waits until no download of a file is under way.
+// settled waits until no download of a file is under way, and the next read can ask for it anew.
 func settled(t *testing.T, path string) {
 	t.Helper()
 	downloads.Lock()
@@ -94,6 +94,11 @@ func settled(t *testing.T, path string) {
 	case <-d.over:
 	case <-time.After(10 * time.Second):
 		t.Fatal("the download does not end")
+	}
+	for ended := false; !ended; time.Sleep(time.Millisecond) {
+		downloads.Lock()
+		ended = !d.ended.IsZero()
+		downloads.Unlock()
 	}
 }
 
@@ -204,6 +209,7 @@ func TestADownloadThatBringsNothing(t *testing.T) {
 			if asked := d.all(); len(asked) != 1 {
 				t.Errorf("it asked %d times", len(asked))
 			}
+			settled(t, readme)
 			cloudAgain = 0
 			unwaiting(t)
 			if _, err := Load(dir); err == nil || err.Error() != c.says {

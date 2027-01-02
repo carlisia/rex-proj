@@ -50,6 +50,11 @@ func checkpointBeginCmd() *cobra.Command {
 			if err := inside(args[0]); err != nil {
 				return err
 			}
+			if root, err := project.Root(); err != nil {
+				return err
+			} else if err := project.NotHome(root, folder(args[0])); err != nil {
+				return err
+			}
 			session := os.Getenv("CLAUDE_CODE_SESSION_ID")
 			brief, err := project.Begin(folder(args[0]), session)
 			if err != nil {
@@ -107,6 +112,8 @@ func compared(out io.Writer, dir, session string) {
 		return
 	case found.Entries == 0:
 		fmt.Fprintln(out, "the checkpoint had no entries before, so none is gone")
+	case len(found.Gone) == 0 && found.Entries == 1:
+		fmt.Fprintln(out, "the 1 entry from before this checkpoint is still there")
 	case len(found.Gone) == 0:
 		fmt.Fprintf(out, "all %s from before this checkpoint are still there\n", counted(found.Entries))
 	default:

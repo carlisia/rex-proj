@@ -1,6 +1,6 @@
 # rex-proj
 
-rex-proj is a board for the Rex terminal that shows a person's projects and their open Claude Code sessions side by side. That is the name of the product: what keeps files, or is installed, updated or uninstalled (_Avoid_: removed, for that). `proj` is only what somebody types, as in `proj open` and the skill `/rex-proj-checkpoint`, and what the computer has by that name: the executable, its process, folders and other identifiers. These are the words for what it shows, one for each thing, on its screen, in its documents and in its code.
+rex-proj is a board for the Rex terminal that shows a person's projects and their open Claude Code sessions side by side. That is the name of the product: what keeps files, or is installed, updated or uninstalled (_Avoid_: removed, for that). `proj` is only what somebody types, as in `proj open` and the skills `/rex-proj-checkpoint` and `/rex-proj-vantage`, and what the computer has by that name: the executable, its process, folders and other identifiers. These are the words for what it shows, one for each thing, on its screen, in its documents and in its code.
 
 ## Language
 
@@ -61,7 +61,7 @@ What got done in a project, by day, in `log.md` in its folder. It is only added 
 _Avoid_: history, journal, changelog
 
 **Entry**:
-One list item of a checkpoint that a rewrite has to keep: every item of `01-decisions-and-dead-ends.md`, and every item under Standing Instructions in the checkpoint's `README.md`, with the lines indented under it.
+One list item of a checkpoint that a rewrite has to keep: every item of `01-decisions-and-dead-ends.md`, and every item under Standing Instructions in the checkpoint's `README.md`, with everything indented under it, also after an empty line.
 _Avoid_: decision (an entry can be a dead end, a constraint or an instruction), item, line
 
 **Copy**:

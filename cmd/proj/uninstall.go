@@ -25,12 +25,12 @@ func uninstallCmd() *cobra.Command {
 	var dryRun, yes bool
 	cmd := &cobra.Command{
 		Use:   "uninstall",
-		Short: "Uninstall rex-proj, its checkpoint skill and the files it keeps",
-		Long: "Uninstall rex-proj, its checkpoint skill and the files it keeps.\n\n" +
-			"It lists what goes and what stays, and asks before it starts. What goes is the\n" +
-			"checkpoint skill if rex-proj installed it, what rex-proj keeps in your cache\n" +
-			"folder, and last the program itself. Your projects, their notes and your\n" +
-			"Claude Code sessions stay as they are.\n\n" +
+		Short: "Uninstall rex-proj, its skills and the files it keeps",
+		Long: "Uninstall rex-proj, its skills and the files it keeps.\n\n" +
+			"It lists what goes and what stays, and asks before it starts. What goes is each\n" +
+			"skill that rex-proj installed, what rex-proj keeps in your cache folder, and\n" +
+			"last the program itself. Your projects, their notes and your Claude Code\n" +
+			"sessions stay as they are.\n\n" +
 			"Close every board first, a hidden one too: an open board writes its files again.\n" +
 			"A worker that runs goes on, and is no longer on record.\n\n" +
 			"A run that was stopped is finished by running the command again.",
@@ -58,7 +58,7 @@ func uninstall(in io.Reader, out io.Writer, dryRun, yes bool) error {
 	if err != nil {
 		return err
 	}
-	skill, err := findSkill()
+	skills, err := findSkills()
 	if err != nil {
 		return err
 	}
@@ -66,7 +66,7 @@ func uninstall(in io.Reader, out io.Writer, dryRun, yes bool) error {
 	if err != nil {
 		return fmt.Errorf("nothing was uninstalled: %w", err)
 	}
-	anything := listParts(out, program, skill, kept)
+	anything := listParts(out, program, skills, kept)
 
 	if !anything {
 		fmt.Fprintln(out, "\nthere is nothing to uninstall")
@@ -97,8 +97,10 @@ func uninstall(in io.Reader, out io.Writer, dryRun, yes bool) error {
 		if open := noBoards(); open != nil {
 			return fmt.Errorf("nothing was uninstalled: %w", open)
 		}
-		if now, err := findSkill(); err != nil || now != skill {
-			return fmt.Errorf("nothing was uninstalled: %s changed while this asked; look at it, and run proj uninstall again", skill.dir)
+		for _, skill := range skills {
+			if now, err := findSkill(skill.name); err != nil || now != skill {
+				return fmt.Errorf("nothing was uninstalled: %s changed while this asked; look at it, and run proj uninstall again", skill.dir)
+			}
 		}
 	}
 	// Where no lock can be had, it goes on without one, as an update does.
@@ -116,12 +118,14 @@ func uninstall(in io.Reader, out io.Writer, dryRun, yes bool) error {
 
 	// The program goes last: it is what finishes the job when any of this fails.
 	var failed error
-	switch {
-	case inProjects(skill.dir):
-	case skill.state == skillUnreadable:
-		fmt.Fprintln(out, "left alone, since it cannot be read:", skill.what)
-	default:
-		failed = uninstallSkill(out, false)
+	for _, skill := range skills {
+		switch {
+		case inProjects(skill.dir):
+		case skill.state == skillUnreadable:
+			fmt.Fprintln(out, "left alone, since it cannot be read:", skill.what)
+		default:
+			failed = errors.Join(failed, uninstallSkill(out, skill.name, false))
+		}
 	}
 	if !inProjects(kept.dir) {
 		failed = errors.Join(failed, kept.remove(out))
@@ -147,31 +151,36 @@ func uninstall(in io.Reader, out io.Writer, dryRun, yes bool) error {
 		"    $(brew --prefix)/share/zsh/site-functions/_proj\n"+
 		"    $(brew --prefix)/etc/bash_completion.d/proj\n"+
 		"  in Rex's init.lua: what starts the board\n"+
-		"  the /rex-proj-checkpoint skill in another config folder of Claude Code: its folder skills/rex-proj-checkpoint\n", filepath.Dir(program.file))
+		"  the skills of rex-proj in another config folder of Claude Code: the folders\n"+
+		"    skills/%s\n", filepath.Dir(program.file), strings.Join(skillNames, "\n    skills/"))
 	return nil
 }
 
 // listParts says what goes and what stays, and reports whether anything goes.
-func listParts(out io.Writer, program program, skill installedSkill, kept keptFiles) bool {
+func listParts(out io.Writer, program program, skills []installedSkill, kept keptFiles) bool {
 	var goes, stays []string
-	switch {
-	case inProjects(skill.dir):
-		stays = append(stays, skill.dir+", since it is among your projects")
-	case skill.state == skillCurrent:
-		goes = append(goes, skill.dir+", the /rex-proj-checkpoint skill")
-	case skill.state == skillOutdated:
-		goes = append(goes, skill.dir+", the /rex-proj-checkpoint skill, with any changes that you made to it")
-	case skill.state == skillForeign:
-		stays = append(stays, "a skill that rex-proj did not install: "+skill.what)
-	case skill.state == skillUnreadable:
-		stays = append(stays, "a skill that cannot be read: "+skill.what)
-	}
-	// Without its SKILL.md too, since a text that a setup kept stays when the skill goes.
-	if skill.state == skillCurrent || skill.state == skillOutdated || skill.state == skillMissing {
-		entries, _ := os.ReadDir(skill.dir)
-		for _, e := range entries {
-			if e.Name() != "SKILL.md" && !strings.HasPrefix(e.Name(), asideName) {
-				stays = append(stays, filepath.Join(skill.dir, e.Name())+", in the folder of the skill")
+	for _, skill := range skills {
+		switch {
+		case inProjects(skill.dir):
+			if skill.state != skillMissing {
+				stays = append(stays, skill.dir+", since it is among your projects")
+			}
+		case skill.state == skillCurrent:
+			goes = append(goes, skill.dir+", the /"+skill.name+" skill")
+		case skill.state == skillOutdated:
+			goes = append(goes, skill.dir+", the /"+skill.name+" skill, with any changes that you made to it")
+		case skill.state == skillForeign:
+			stays = append(stays, "a skill that rex-proj did not install: "+skill.what)
+		case skill.state == skillUnreadable:
+			stays = append(stays, "a skill that cannot be read: "+skill.what)
+		}
+		// Without its SKILL.md too, since a text that a setup kept stays when the skill goes.
+		if skill.state == skillCurrent || skill.state == skillOutdated || skill.state == skillMissing {
+			entries, _ := os.ReadDir(skill.dir)
+			for _, e := range entries {
+				if e.Name() != "SKILL.md" && !strings.HasPrefix(e.Name(), asideName) {
+					stays = append(stays, filepath.Join(skill.dir, e.Name())+", in the folder of the skill")
+				}
 			}
 		}
 	}
@@ -198,7 +207,7 @@ func listParts(out io.Writer, program program, skill installedSkill, kept keptFi
 		stays = append(stays, other+", another command of that name")
 	}
 	stays = append(stays, "your projects and their notes, and your Claude Code sessions",
-		"the /rex-proj-checkpoint skill in any other config folder of Claude Code; to uninstall one now:\n    CLAUDE_CONFIG_DIR=FOLDER proj skill uninstall")
+		"the skills of rex-proj in any other config folder of Claude Code; to uninstall them there now:\n    CLAUDE_CONFIG_DIR=FOLDER proj skill uninstall")
 	if len(goes) > 0 {
 		fmt.Fprintf(out, "This goes:\n  %s\n\n", strings.Join(goes, "\n  "))
 	}

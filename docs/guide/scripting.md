@@ -1,89 +1,16 @@
 ---
 title: Scripting
 weight: 4
-description: Get a morning report, write your standup, find what you already tried, and use proj in your own scripts.
+description: Find what you already tried, list what nobody checked, and use proj in your own scripts.
 ---
 
 `proj list --paths` prints the folder of each project, and your notes in there are plain text. So a script can ask all your projects the same question. With `-0`, each folder ends the way `xargs -0` expects, so spaces in a title are no problem.
 
+For your next steps, your log and your standup, you don't need a script: see [Your notes](commands.md#your-notes).
+
 These all work in zsh, bash and fish. The results are from made-up projects.
 
-## Get a morning report
-
-What's next, in everything you're working on? This is the answer for the categories `work` and `research`:
-
-```text
-# Passkey recovery
-1. Ask for a second passkey at the third sign-in
-
-# API versioning policy
-1. Pick a date to retire v1
-
-# Postgres as a queue
-1. Find out if the queue shares the orders database
-2. Add the answer to queue-comparison.md
-```
-
-```sh
-proj list --status active --no-archived \
-    --category work,research --paths -0 \
-  | xargs -0 -I% find % -maxdepth 2 -name README.md \
-    -exec awk 'FNR == 1 {on = 0}
-      /^# / {title = $0}
-      /^## / {on = /Do Next/; if (on) print "\n" title; next}
-      on && NF' {} +
-```
-
-For all your categories, leave out `--category work,research`. To see what you're waiting for too, write `--status active,waiting`.
-
-## Write your standup
-
-What you did since yesterday, what's next, and what's in the way:
-
-```text
-# P-001 Postgres as a queue
-Done:
-- Ruled out Redis.
-- Got the first worker running.
-Next:
-1. Find out if the queue shares the orders database
-
-# P-003 Passkey recovery
-Done:
-- Wrote the texts for the second passkey.
-Next:
-1. Ask for a second passkey at the third sign-in
-In the way:
-- Legal has to approve the texts.
-
-# P-005 Broken links
-Done:
-- Fixed the last 12 links.
-```
-
-```sh
-proj list --paths -0 \
-  | xargs -0 -I% find % -maxdepth 2 \
-    '(' -name log.md -o -name README.md \
-      -o -name '03-*.md' ')' \
-    -exec awk -v since="$(date -v-1d +%F)" '
-      FNR == 1 {part = ""}
-      match(FILENAME, "P-[0-9]+ [^/]*") {
-        title = substr(FILENAME, RSTART, RLENGTH)}
-      /^##(##)? / {part = $2; next}
-      !NF {next}
-      /^- / && part ~ /^20/ && part >= since {
-        sub(/\.\*\* .*/, "."); gsub(/\*\*/, "")
-        did = did "\n" $0}
-      part == "Do" {todo = todo "\n" $0}
-      part == "Open" {stuck = stuck "\n" $0}
-      END {if (!did) exit
-        print "\n# " title "\nDone:" did
-        if (todo) print "Next:" todo
-        if (stuck) print "In the way:" stuck}' {} +
-```
-
-It lists only projects with something in their [`log.md`](templates.md#logmd) from yesterday or today. On a Monday, write `-v-3d` in place of `-v-1d`, to start from Friday.
+If a project in your workspace is a link to a folder somewhere else, `grep` and `find` skip it unless you tell them not to. That's what `-O` and `-H` are for. `-O` is only in the `grep` that comes with macOS, so the scripts call `/usr/bin/grep`.
 
 ## Find out if you already tried something
 
@@ -96,10 +23,12 @@ You're about to try Redis, and you have a feeling you've been here before. You h
 
 ```sh
 proj list --paths -0 \
-  | xargs -0 grep -ri --include='01-*.md' redis
+  | xargs -0 /usr/bin/grep -rOi --include='01-*.md' redis
 ```
 
 This searches your archived projects too.
+
+With the [`/rex-proj-vantage` skill](skill.md#was-this-tried-already), Claude does this search by itself before it proposes something.
 
 ## List what nobody checked
 
@@ -107,7 +36,7 @@ In a checkpoint, the agent marks what it didn't test as `UNTESTED`, and what it 
 
 ```sh
 proj list --no-archived --paths -0 \
-  | xargs -0 grep -rE --include='02-*.md' 'UNTESTED|ASSUMED'
+  | xargs -0 /usr/bin/grep -rOE --include='02-*.md' 'UNTESTED|ASSUMED'
 ```
 
 ## Keep deadlines
@@ -116,7 +45,7 @@ You can add [properties of your own](files.md#the-properties-of-a-project) to a 
 
 ```sh
 proj list --no-archived --paths -0 \
-  | xargs -0 -I% find % -maxdepth 2 -name README.md \
+  | xargs -0 -I% find -H % -maxdepth 2 -name README.md \
     -exec awk '/^due:/ {print $2, FILENAME}' {} + | sort
 ```
 
@@ -124,7 +53,7 @@ proj list --no-archived --paths -0 \
 
 ```sh
 proj list --paths -0 \
-  | xargs -0 grep -rl --include=README.md \
+  | xargs -0 /usr/bin/grep -rOl --include=README.md \
     "^finished:.*$(date +%Y-%m)"
 ```
 
@@ -134,7 +63,7 @@ To list each `README.md` that hasn't changed in 30 days:
 
 ```sh
 proj list --no-archived --paths -0 \
-  | xargs -0 -I% find % -maxdepth 2 -name README.md -mtime +30
+  | xargs -0 -I% find -H % -maxdepth 2 -name README.md -mtime +30
 ```
 
 ## Ask your own question
@@ -145,7 +74,6 @@ Every checkpoint has the same files with the same headings. This is where the an
 | -------------------------------------- | ------------------------------- | -------------------------- |
 | Did I already try this?                | `01-decisions-and-dead-ends.md` | `## Dead Ends`             |
 | What did I decide?                     | `01-decisions-and-dead-ends.md` | `## Settled Decisions`     |
-| What's next, in everything I work on?  | `README.md`                     | `## Do Next`               |
 | What did nobody check?                 | `02-working-state.md`           | `UNTESTED` and `ASSUMED`   |
 | Which questions are still open?        | `03-next-steps.md`              | `## Open Questions`        |
 | What did I finish this month?          | `README.md`                     | `finished:`, at the top    |
@@ -176,8 +104,11 @@ This works only if one project matches. For the ways to name a project, see [How
 You start every project with the same plan. `proj new` prints the folder it made, so you can copy the plan into it:
 
 ```sh
-cp ~/templates/plan.md "$(proj new Trip to Lisbon)/"
+cp ~/templates/plan.md \
+  "$(proj new --category personal Trip to Lisbon)/"
 ```
+
+If you have no categories, leave out `--category personal`.
 
 For the template of a checkpoint, see [Templates](templates.md).
 
@@ -195,9 +126,14 @@ You can run this every morning, and it makes projects only for the new issues. W
 
 `proj new` always makes projects in your [workspace](workspace.md), never in the folder you're in. Nothing is added to the repository.
 
+<details>
+<summary>When you have no categories, and when an issue is missing</summary>
+
 An issue with a `/` in its title is skipped, with an error. [`gh`](https://cli.github.com) lists 30 issues unless you add `--limit`.
 
 If you have categories, `proj new` asks which one to use. A script can't answer that, so name the category with `--category`. If you have none, leave that out.
+
+</details>
 
 ## Show a long job on the board
 

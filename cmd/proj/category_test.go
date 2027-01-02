@@ -220,9 +220,6 @@ func TestNewTakesACategory(t *testing.T) {
 	if out, _, err := ran(newCmd(), "t"); err == nil || out != "" || !strings.Contains(err.Error(), "--category: personal, work") {
 		t.Errorf("without a category: %q, %v", out, err)
 	}
-	if out, _, err := ran(newCmd(), "-c", "home", "t"); err == nil || out != "" || !strings.Contains(err.Error(), "there is personal, work") {
-		t.Errorf("a category that is not there: %q, %v", out, err)
-	}
 }
 
 func TestNewInAFlatWorkspaceHasNoCategory(t *testing.T) {
@@ -275,7 +272,6 @@ func TestMoveCommand(t *testing.T) {
 		t.Errorf("out = %q, %v; want %q", out, err, want)
 	}
 	for want, args := range map[string][]string{
-		"no category":                     {"work/5", "home"},
 		"already":                         {"work/5", "work/"},
 		"move its folder":                 {"1", "work"},
 		"no project mat":                  {"32", "work"},
@@ -321,14 +317,14 @@ func (f *firstWrite) Write(text []byte) (int, error) {
 }
 
 func TestMoveSaysFirstThatTheSessionIsOpen(t *testing.T) {
-	const warning = "Its session is open and keeps the old folder: tell it the new one.\n"
+	const warning = "The session of personal/P-032 shed is open and keeps the old folder: tell it the new one.\n"
 	for name, test := range map[string]struct {
 		pane, fail, block string
 		want              string
 	}{
 		"open":        {pane: old, block: "here", want: warning},
 		"not open":    {pane: "another", block: "here"},
-		"no answer":   {pane: old, fail: "do --json", block: "here", want: "note: cannot tell whether its session is open: "},
+		"no answer":   {pane: old, fail: "do --json", block: "here", want: "note: cannot tell whether the session of personal/P-032 shed is open: "},
 		"outside Rex": {pane: old},
 	} {
 		t.Run(name, func(t *testing.T) {

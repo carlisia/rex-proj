@@ -88,15 +88,23 @@ You can sync a workspace between two Macs. A few things to know:
 - **Two projects can get the same number,** if you make one on each Mac before they sync.
 - **rex-proj reads only `README.md`,** and not a conflicted copy that your drive saves next to it.
 
-**If a pull leaves a git conflict** in the properties at the top of a `README.md`, rex-proj writes nothing to that project until you resolve it. The project's card says `git conflict`. If its session is open, `enter` still goes there. But if the conflict is in your own text, further down in the file, everything works as usual.
+<details>
+<summary>When a pull leaves a git conflict</summary>
+
+If the conflict is in the properties at the top of a `README.md`, rex-proj writes nothing to that project until you resolve it. The project's card says `git conflict`. If its session is open, `enter` still goes there. But if the conflict is in your own text, further down in the file, everything works as usual.
+
+</details>
 
 ## When a disk isn't connected
 
-A project or a category can be a link to a folder on another disk. While that disk isn't connected:
+A project or a category can be a link to a folder on another disk. While that disk isn't connected, the board and the commands name what is missing. If your whole workspace is on that disk, every command asks you to connect it.
+
+<details>
+<summary>What the board and the commands do without the disk</summary>
 
 - The board names the link and where it leads.
 - `proj list` and `proj categories` leave out what is on that disk, and say so.
 - A command that needs something on that disk stops with an error that names the link.
 - A command with a number or title words also stops, if the project you mean could be on that disk. If a project on your own disk matches too, the error says what to type for that project.
 
-If your whole workspace is on that disk, every command asks you to connect it.
+</details>

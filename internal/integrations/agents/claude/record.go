@@ -15,6 +15,15 @@ import (
 // the ID of the session.
 const recordMark = "recorded session "
 
+// What "proj record" prints on the line below that. linkLine is there when it only linked the
+// session, and noCheckpoint ends the line when the project has no checkpoint. Without checkpointMark
+// in it, the output was cut, and does not say which of the two it was.
+const (
+	linkLine       = "its checkpoint is as it was"
+	checkpointMark = ", checkpoint "
+	noCheckpoint   = checkpointMark + "none"
+)
+
 // interruptMark starts the note that Claude Code leaves where the user interrupted a turn.
 const interruptMark = "[Request interrupted by user"
 
@@ -26,8 +35,9 @@ var telling = [][]byte{[]byte(`"assistant"`), []byte(`"human"`), []byte(recordMa
 type After struct {
 	Sent int // how many messages the user sent
 
-	// Recorded is whether the session was put on record in a project, and Readme the
+	// Recorded is whether the session put a checkpoint on record in a project, and Readme the
 	// README.md of the last such project. /rex-proj-checkpoint does that once a checkpoint is written.
+	// It can be a link alone where the output was cut.
 	Recorded bool
 	Readme   string
 
@@ -48,10 +58,12 @@ type logged struct {
 	} `json:"message"`
 }
 
-// record returns the README.md that a line says a session was put on record in, or "".
-func (l logged) record(session string) string {
+// record returns the README.md of the last project that a line says a session put a checkpoint on
+// record in, or "". A record that only linked the session is none. sure is false for one that was
+// cut, which can be a link.
+func (l logged) record(session string) (readme string, sure bool) {
 	if l.Type != "user" || l.Sidechain {
-		return ""
+		return "", false
 	}
 	var parts []struct {
 		Type    string          `json:"type"`
@@ -63,16 +75,24 @@ func (l logged) record(session string) string {
 			continue
 		}
 		for _, text := range textsOf(part.Content) {
-			for line := range strings.Lines(text) {
+			lines := append(strings.Split(strings.ReplaceAll(text, "\r\n", "\n"), "\n"), "")
+			for i, line := range lines {
 				rest, is := strings.CutPrefix(line, recordMark+session+" (")
 				// The name of a folder can have ") in " too, but no slash.
-				if at := strings.LastIndex(rest, ") in /"); is && at >= 0 {
-					return strings.TrimRight(rest[at+len(") in "):], "\r\n")
+				at := strings.LastIndex(rest, ") in /")
+				if !is || at < 0 {
+					continue
 				}
+				below := lines[i+1]
+				whole := strings.Contains(below, checkpointMark)
+				if below == linkLine || strings.HasSuffix(below, noCheckpoint) || sure && !whole {
+					continue
+				}
+				readme, sure = rest[at+len(") in "):], whole
 			}
 		}
 	}
-	return ""
+	return readme, sure
 }
 
 // textsOf returns the texts of a message or of the result of a tool, which is one text or parts.
@@ -106,8 +126,8 @@ func (l logged) interrupted() bool {
 	return false
 }
 
-// LastRecord returns when a session was last put on record in a project, and the README.md of that
-// project. Both are zero for a session that never was.
+// LastRecord returns when a session last put a checkpoint on record in a project, and the README.md
+// of that project. Both are zero for a session that never did, or whose records were all cut.
 func LastRecord(session string) (at time.Time, readme string, err error) {
 	f, size, err := openTranscript(session)
 	if err != nil {
@@ -118,13 +138,12 @@ func LastRecord(session string) (at time.Time, readme string, err error) {
 	searchBack(f, 0, size, len(mark), func(text []byte) int { return lastIndex(text, mark) }, func(line []byte) bool {
 		var l logged
 		if json.Unmarshal(line, &l) == nil {
-			at, readme = l.Timestamp, l.record(session)
+			if file, sure := l.record(session); sure {
+				at, readme = l.Timestamp, file
+			}
 		}
 		return readme != ""
 	})
-	if readme == "" {
-		at = time.Time{}
-	}
 	return at, readme, nil
 }
 
@@ -171,7 +190,7 @@ func readAfter(lines []byte, session string, at time.Time) (after After, whole b
 			after.Sent++
 			after.Ended = false
 		}
-		if readme := l.record(session); readme != "" {
+		if readme, _ := l.record(session); readme != "" {
 			after.Recorded, after.Readme, ended = true, readme, ""
 		}
 		after.Interrupted = after.Interrupted || l.interrupted()

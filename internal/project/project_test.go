@@ -415,16 +415,6 @@ func TestWhereFollowsTheProjectsFolder(t *testing.T) {
 	}
 }
 
-func TestCurrentLeavesOutArchived(t *testing.T) {
-	root := t.TempDir()
-	write(t, filepath.Join(root, "P-001 a", "x.md"), "")
-	write(t, filepath.Join(root, "x_Archived", "P-002 b", "x.md"), "")
-	got, err := Current(root)
-	if err != nil || len(got) != 1 || got[0].Name != "P-001 a" {
-		t.Errorf("Current = %+v, %v", got, err)
-	}
-}
-
 // never says that no session can be resumed.
 func never(string) bool { return false }
 

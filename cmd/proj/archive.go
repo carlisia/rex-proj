@@ -4,10 +4,12 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"sync"
 
 	"github.com/spf13/cobra"
 
 	"github.com/carlisia/rex-proj/internal/project"
+	"github.com/carlisia/rex-proj/internal/sessions"
 )
 
 func archiveCmd() *cobra.Command {
@@ -27,8 +29,9 @@ func archiveCmd() *cobra.Command {
 			return completeAmong(func(p project.Project) bool { return !p.Archived() }, args, typed)
 		},
 		RunE: func(cmd *cobra.Command, args []string) error {
+			open := sync.OnceValues(sessions.OpenSessions)
 			return each(cmd, args, all, project.Project.Archived, "is archived already", func(p project.Project) error {
-				return relocate(cmd, p, p.CanArchive(), p.Archive, "archived")
+				return relocate(cmd, open, p, p.CanArchive(), p.Archive, "archived")
 			})
 		},
 	}
@@ -53,8 +56,9 @@ func unarchiveCmd() *cobra.Command {
 			return completeAmong(project.Project.Archived, args, typed)
 		},
 		RunE: func(cmd *cobra.Command, args []string) error {
+			open := sync.OnceValues(sessions.OpenSessions)
 			return each(cmd, args, all, func(p project.Project) bool { return !p.Archived() }, "is not archived", func(p project.Project) error {
-				return relocate(cmd, p, p.CanUnarchive(), p.Unarchive, "unarchived")
+				return relocate(cmd, open, p, p.CanUnarchive(), p.Unarchive, "unarchived")
 			})
 		},
 	}
@@ -63,11 +67,11 @@ func unarchiveCmd() *cobra.Command {
 }
 
 // relocate archives or unarchives a project, unless refused says why not, and prints where it is.
-func relocate(cmd *cobra.Command, p project.Project, refused error, move func() (project.Project, error), done string) error {
+func relocate(cmd *cobra.Command, open look, p project.Project, refused error, move func() (project.Project, error), done string) error {
 	if refused != nil {
 		return refused
 	}
-	warnOpen(cmd.ErrOrStderr(), p)
+	warnOpen(cmd.ErrOrStderr(), open, p)
 	now, err := move()
 	if err != nil {
 		return err
@@ -95,6 +99,9 @@ func each(cmd *cobra.Command, args []string, all bool, there func(project.Projec
 		if p, err = project.Containing(p); err != nil {
 			return err
 		}
+		if !p.Numbered() {
+			return fmt.Errorf("%s is not a numbered project", p.FullName())
+		}
 		if there(p) {
 			done = append(done, p)
 		} else {
@@ -114,6 +121,9 @@ func each(cmd *cobra.Command, args []string, all bool, there func(project.Projec
 		p, err := one(cmd.InOrStdin(), notes, args, todo, missed, ", or --all for each of them")
 		if err != nil {
 			return err
+		}
+		if len(todo) > 1 {
+			done = nil // the user picked one, and the others that match do not matter then
 		}
 		todo = []project.Project{p}
 	}

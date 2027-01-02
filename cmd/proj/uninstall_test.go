@@ -23,12 +23,13 @@ import (
 
 // installed is a computer with rex-proj on it.
 type installed struct {
-	t                                 *testing.T
-	home, workspace                   string
-	program, skillDir, cache, session string
+	t                             *testing.T
+	home, workspace               string
+	program, skillDir, vantageDir string
+	cache, session                string
 }
 
-// uninstallWorld has a rex-proj with its skill, a file of every kind that rex-proj keeps,
+// uninstallWorld has a rex-proj with its skills, a file of every kind that rex-proj keeps,
 // a workspace and the transcript of a session. No board is open, and nobody is there to ask.
 func uninstallWorld(t *testing.T) *installed {
 	t.Helper()
@@ -47,7 +48,8 @@ func uninstallWorld(t *testing.T) *installed {
 	}
 	w := &installed{
 		t: t, home: home, workspace: filepath.Join(home, "work"), program: filepath.Join(home, "bin", "proj"),
-		skillDir: filepath.Join(config, "skills", "rex-proj-checkpoint"), cache: filepath.Join(userCache, "proj"),
+		skillDir: filepath.Join(config, "skills", "rex-proj-checkpoint"), vantageDir: filepath.Join(config, "skills", "rex-proj-vantage"),
+		cache:   filepath.Join(userCache, "proj"),
 		session: filepath.Join(config, "projects", "-w", old+".jsonl"),
 	}
 	t.Setenv("REXPROJ", w.workspace)
@@ -116,9 +118,9 @@ func onDisk(t *testing.T, path string) bool {
 	return err == nil
 }
 
-// left returns which of the three things that uninstall removes are there.
+// left returns which of the things that uninstall removes are there.
 func (w *installed) left() (all []string) {
-	for name, path := range map[string]string{"skill": w.skillDir, "cache": w.cache, "program": w.program} {
+	for name, path := range map[string]string{"skill": w.skillDir, "vantage": w.vantageDir, "cache": w.cache, "program": w.program} {
 		if onDisk(w.t, path) {
 			all = append(all, name)
 		}
@@ -390,13 +392,13 @@ func TestUninstallRemovesNothingAmongTheProjects(t *testing.T) {
 	}
 	was := tree(t, w.workspace)
 	out, err := w.run("", "--yes")
-	if err != nil || strings.Count(out, "among your projects") != 2 {
+	if err != nil || strings.Count(out, "among your projects") != 3 {
 		t.Errorf("%q, %v", out, err)
 	}
 	if tree(t, w.workspace) != was {
 		t.Error("the workspace was changed")
 	}
-	w.wantLeft("program", "skill")
+	w.wantLeft("program", "skill", "vantage")
 	if out, err := w.run("", "--yes"); err != nil || !strings.Contains(out, "there is nothing to uninstall") {
 		t.Errorf("again: %q, %v", out, err)
 	}
@@ -404,7 +406,7 @@ func TestUninstallRemovesNothingAmongTheProjects(t *testing.T) {
 
 func TestUninstallSaysThatChangesOfTheSkillGo(t *testing.T) {
 	w := uninstallWorld(t)
-	put(t, filepath.Join(w.skillDir, "SKILL.md"), skillCopy()+"mine\n")
+	put(t, filepath.Join(w.skillDir, "SKILL.md"), skillCopy(checkpointSkill)+"mine\n")
 	kept := filepath.Join(w.skillDir, "SKILL.kept-1.md")
 	put(t, kept, "older")
 	out, err := w.run("", "--yes")
@@ -484,7 +486,7 @@ func TestUninstallLeavesASkillThatItCannotRead(t *testing.T) {
 	}
 	w.wantLeft("skill")
 	back()
-	if textOf(t, filepath.Join(w.skillDir, "SKILL.md")) != skillCopy() {
+	if textOf(t, filepath.Join(w.skillDir, "SKILL.md")) != skillCopy(checkpointSkill) {
 		t.Error("the skill was changed")
 	}
 }
@@ -547,7 +549,11 @@ func TestUninstallNamesTheFilesOfTheCompletion(t *testing.T) {
 	if err != nil {
 		t.Fatalf("%q, %v", out, err)
 	}
-	for _, shell := range []string{"fish", "zsh", "bash"} {
+	// The help for zsh adds a line to the startup file, which it names first.
+	if !strings.Contains(out, "the completion of proj: a line in that file, or") {
+		t.Errorf("no line in the startup file:\n%s", out)
+	}
+	for _, shell := range []string{"fish", "bash"} {
 		help, err := projCmd(t, "completion", shell, "--help").CombinedOutput()
 		if err != nil {
 			t.Fatalf("%v\n%s", err, help)
@@ -558,4 +564,31 @@ func TestUninstallNamesTheFilesOfTheCompletion(t *testing.T) {
 			t.Errorf("%s: the help writes to %q, and it does not say so:\n%s", shell, file, out)
 		}
 	}
+}
+
+// The second skill is listed and removed like the first, and each of them by what it is itself.
+func TestUninstallTakesEachSkillForItself(t *testing.T) {
+	w := uninstallWorld(t)
+	put(t, filepath.Join(w.vantageDir, "SKILL.md"), skillCopy(vantageSkill)+"mine\n")
+	out, err := w.run("", "--dry-run")
+	if err != nil || !strings.Contains(out, w.skillDir+", the /rex-proj-checkpoint skill\n") ||
+		!strings.Contains(out, w.vantageDir+", the /rex-proj-vantage skill, with any changes that you made to it\n") {
+		t.Errorf("--dry-run: %v\n%s", err, out)
+	}
+	w.wantLeft("cache", "program", "skill", "vantage")
+
+	// One that changes while it asks stops everything.
+	file := filepath.Join(w.vantageDir, "SKILL.md")
+	out, err = w.asked(func() { put(t, file, ownSkill) })
+	if err == nil || !strings.Contains(err.Error(), "nothing was uninstalled: "+w.vantageDir+" changed") {
+		t.Errorf("changed while it asked: %v\n%s", err, out)
+	}
+	w.wantLeft("cache", "program", "skill", "vantage")
+
+	// A file of the user in the place of one stays, and the other skill goes.
+	out, err = w.run("", "--yes")
+	if err != nil || !strings.Contains(out, "a skill that rex-proj did not install: "+w.vantageDir) || textOf(t, file) != ownSkill {
+		t.Errorf("a foreign one: %v\n%s", err, out)
+	}
+	w.wantLeft("vantage")
 }

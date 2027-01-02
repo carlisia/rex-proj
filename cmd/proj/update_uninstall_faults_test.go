@@ -76,7 +76,7 @@ func TestUpdateKeepsOneCopyOfASkill(t *testing.T) {
 	if _, err := skill("setup"); err != nil {
 		t.Fatal(err)
 	}
-	s, err := findSkill()
+	s, err := findSkill(checkpointSkill)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -123,7 +123,7 @@ func TestUninstallWaitsForAnUpdate(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "nothing was uninstalled: a proj update or another proj uninstall runs") {
 		t.Errorf("%q, %v", out, err)
 	}
-	w.wantLeft("cache", "program", "skill")
+	w.wantLeft("cache", "program", "skill", "vantage")
 	if !onDisk(t, half) {
 		t.Error("the file of the update that runs is gone")
 	}
@@ -162,19 +162,6 @@ func TestUninstallSaysWhatIsWrittenWhileItRemoves(t *testing.T) {
 	var out strings.Builder
 	if err := kept.remove(&out); err == nil || !strings.Contains(err.Error(), "another proj command wrote 1 file to "+w.cache+" meanwhile") {
 		t.Errorf("%q, %v", out.String(), err)
-	}
-}
-
-func TestUninstallAsksAgainWhenTheSkillChangesWhileItAsks(t *testing.T) {
-	w := uninstallWorld(t)
-	file := filepath.Join(w.skillDir, "SKILL.md")
-	out, err := w.asked(func() { put(t, file, textOf(t, file)+"mine\n") })
-	if err == nil || !strings.Contains(err.Error(), "nothing was uninstalled: "+w.skillDir+" changed") {
-		t.Errorf("%q, %v", out, err)
-	}
-	w.wantLeft("cache", "program", "skill")
-	if !strings.HasSuffix(textOf(t, file), "mine\n") {
-		t.Error("the change is gone")
 	}
 }
 

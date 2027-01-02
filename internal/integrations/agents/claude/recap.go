@@ -185,7 +185,7 @@ func lineAt(f io.ReaderAt, at int64) []byte {
 const lastPart = 1 << 12
 
 // seldom has the bytes that a transcript has least of, the rarest first.
-const seldom = "zqjxkybwv"
+const seldom = "zqjxkybwvgfmuphlc"
 
 // lastIndex returns what bytes.LastIndex does, for a mark of up to 32 bytes. That function
 // compares a byte at a time, and bytes.Index as many as the processor can. So this one goes

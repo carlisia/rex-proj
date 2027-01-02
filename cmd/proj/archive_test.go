@@ -1,7 +1,10 @@
 package main
 
 import (
+	"fmt"
+	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -131,5 +134,83 @@ func TestAllOfThem(t *testing.T) {
 	linkAway(t, filepath.Join(root, "garden"))
 	if out, _, err := ran(archiveCmd(), "--all", "shed"); err == nil || !strings.HasPrefix(out, "work/P-005 shed is archived now") || !strings.Contains(err.Error(), "garden is a link to ") {
 		t.Errorf("with a category away: %q, %v", out, err)
+	}
+}
+
+// A command asks Rex once which sessions are open, and names each project that has one.
+func TestAllOfThemTakeOneLookAtRex(t *testing.T) {
+	w := newWorld(t)
+	root := w.filed("home", "work")
+	for _, name := range []string{"P-001 kiln a", "P-002 kiln b", "P-003 kiln c"} {
+		w.write(filepath.Join(root, "home", name, "README.md"), "---\nclaude_session: "+name[6:]+"\n---\n")
+	}
+	w.write(filepath.Join(w.fake, "panes", "kiln a"), "")
+	w.write(filepath.Join(w.fake, "panes", "kiln c"), "")
+	counts := t.TempDir()
+	w.write(filepath.Join(counts, "rex"), `#!/bin/sh
+echo "$1" >>"$FAKE_REX/asked"
+exec "`+filepath.Join(os.Getenv("PATH"), "rex")+`" "$@"
+`)
+	if err := os.Chmod(filepath.Join(counts, "rex"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", counts+string(os.PathListSeparator)+os.Getenv("PATH"))
+	for _, test := range []struct {
+		cmd  *cobra.Command
+		args []string
+	}{{archiveCmd(), []string{"kiln"}}, {unarchiveCmd(), []string{"kiln"}}, {moveCmd(), []string{"kiln", "work"}}} {
+		w.write(filepath.Join(w.fake, "asked"), "")
+		_, notes, err := ran(test.cmd, append([]string{"--all"}, test.args...)...)
+		const open = "The session of home/%s is open and keeps the old folder: tell it the new one.\n"
+		if want := fmt.Sprintf(open+open, "P-001 kiln a", "P-003 kiln c"); err != nil || notes != want {
+			t.Errorf("%s: %v\n%swant\n%s", test.cmd.Name(), err, notes, want)
+		}
+		if asked := w.read("asked"); asked != "do\n" {
+			t.Errorf("%s ran rex for %q, want one look", test.cmd.Name(), asked)
+		}
+	}
+}
+
+// From inside the workspace "work/" is the path of that folder, and no project that is where it should be.
+func TestAllOfAFolderThatIsNoProject(t *testing.T) {
+	w := newWorld(t)
+	root := w.filed("work", "work/x_Archived/P-002 old")
+	t.Chdir(root)
+	if out, _, err := ran(unarchiveCmd(), "--all", "work/"); err == nil || out != "" || !strings.Contains(err.Error(), "work is not a numbered project") {
+		t.Errorf("%q, %v", out, err)
+	}
+}
+
+// Who picks a project from the list is told of that one alone.
+func TestArchiveOfAPickedOneSaysNothingOfTheOthers(t *testing.T) {
+	script, err := exec.LookPath("script") // gives the command a terminal, which has somebody to ask
+	if err != nil {
+		t.Skip(err)
+	}
+	w := newWorld(t)
+	w.filed("work", "work/P-002 kiln a", "work/P-003 kiln b", "work/x_Archived/P-004 kiln c")
+	proj := projCmd(t, "archive", "kiln")
+	cmd := exec.Command(script, append([]string{"-q", "/dev/null"}, proj.Args...)...)
+	cmd.Env = proj.Env
+	keys, err := cmd.StdinPipe() // stays open, since script ends the command with it
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := io.WriteString(keys, "2\n"); err != nil { // the pipe holds it until the command reads
+		t.Fatal(err)
+	}
+	out, err := cmd.CombinedOutput()
+	if err != nil || !strings.Contains(string(out), "work/P-003 kiln b is archived now") || strings.Contains(string(out), "P-004") {
+		t.Errorf("%v\n%s", err, out)
+	}
+}
+
+// What takes the path of a project completes one.
+func TestArchiveCompletesAPath(t *testing.T) {
+	newWorld(t)
+	for _, command := range []string{"open", "archive", "unarchive"} {
+		if out, err := projCmd(t, "__complete", command, "./").Output(); err != nil || string(out) != ":0\n" {
+			t.Errorf("%s ./ offers %q, %v; want the files there", command, out, err)
+		}
 	}
 }

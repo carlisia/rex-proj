@@ -503,3 +503,39 @@ func TestTallies(t *testing.T) {
 		t.Errorf("with one that cannot be read: %v, %v", got, err)
 	}
 }
+
+func TestArchiveRefusesANameThatIsTaken(t *testing.T) {
+	root := filed(t, "work/P-001 g", "work/x_Archived/P-001 G")
+	p, err := Load(filepath.Join(root, "work", "P-001 g"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := p.CanArchive(); err == nil || !strings.Contains(err.Error(), "another work/P-001 g is in "+filepath.Join(root, "work", archivedDir)+" already") || !isFolder(p.Dir) {
+		t.Errorf("CanArchive: %v", err)
+	}
+}
+
+// By the path that a link leads to, a project is the one in the workspace: it has its category, and is
+// not moved away from under the link.
+func TestAProjectByThePathThatALinkLeadsTo(t *testing.T) {
+	root, disk := filed(t, "work"), t.TempDir()
+	for _, dir := range []string{"P-001 a/checkpoint", "stick/P-002 b"} {
+		if err := os.MkdirAll(filepath.Join(disk, dir), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for from, to := range map[string]string{"work/P-001 a": "P-001 a", "stick": "stick"} {
+		if err := os.Symlink(filepath.Join(disk, to), filepath.Join(root, from)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for path, want := range map[string]string{"P-001 a": "work/P-001 a", "P-001 a/checkpoint": "work/P-001 a", "stick/P-002 b": "stick/P-002 b"} {
+		p, err := Load(filepath.Join(disk, path))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if p, err = Containing(p); err != nil || p.FullName() != want || p.Dir != filepath.Join(root, want) {
+			t.Errorf("%s is %s in %s, %v; want %s", path, p.FullName(), p.Dir, err, want)
+		}
+	}
+}

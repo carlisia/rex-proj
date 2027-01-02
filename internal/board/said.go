@@ -89,7 +89,7 @@ func (m model) laidOut(said []string, width int) laid {
 	if m.drawn == nil {
 		return m.saidLines(said, width)
 	}
-	band := m.mix(m.ink(gray), codeShare)
+	band := m.mix(m.ink(gray))
 	if was := m.drawn.laid; was.width != width || was.band != band || !slices.Equal(was.said, said) {
 		m.drawn.laid = m.saidLines(said, width)
 	}
@@ -110,7 +110,7 @@ func (m model) laidOut(said []string, width int) laid {
 // past the mark of a list item. A quote has a line at the left of each of its rows, an item of
 // a task list has its box alone, and a rule goes across the text.
 func (m model) saidLines(said []string, width int) laid {
-	band := m.mix(m.ink(gray), codeShare)
+	band := m.mix(m.ink(gray))
 	fences := claude.Fences(said)
 	lines, rows := m.layOut(said, fences, width, band, claude.RefsOf(said, fences))
 	return laid{said, width, band, lines, rows}

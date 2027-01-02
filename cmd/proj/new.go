@@ -90,9 +90,7 @@ func newCmd() *cobra.Command {
 		},
 	}
 	cmd.Flags().StringVarP(&category, "category", "c", "", "the category that the project goes into")
-	_ = cmd.RegisterFlagCompletionFunc("category", func(cmd *cobra.Command, _ []string, typed string) ([]string, cobra.ShellCompDirective) {
-		return completeMove(cmd, []string{""}, typed)
-	})
+	_ = cmd.RegisterFlagCompletionFunc("category", completeCategory)
 	cmd.Flags().BoolVar(&reuse, "reuse", false, "take the project there that has this title, if there is one")
 	cmd.Flags().BoolVar(&start, "open", false, "open it too, like \"proj open\"")
 	return cmd

@@ -30,6 +30,34 @@ type calls struct {
 	all   []*call
 }
 
+// outcome is that of a call, as the message of the board tells it.
+type outcome struct {
+	of   *call
+	said string
+}
+
+// ended notes that the message of the board is the outcome of a call, for the user to have seen once
+// the footer shows it. It does not while a search or a question is up, and the listing of the keys can
+// cover it.
+func (m *model) ended(one *call) {
+	m.untold = append(slices.Clone(m.untold), outcome{one, m.message})
+	m.footerRead()
+}
+
+// footerRead notes that the user has the outcomes that came while the footer did not show them, if it
+// does now. One whose message gave way to another before that stays with calls, which hands it on.
+func (m *model) footerRead() {
+	if m.input() != viewInput {
+		return
+	}
+	m.untold = slices.DeleteFunc(slices.Clone(m.untold), func(one outcome) bool {
+		if one.said == m.message {
+			m.calls.shown(one.of)
+		}
+		return !m.covers || one.said != m.covered // which comes back, see cover
+	})
+}
+
 // do makes a call and returns it with its outcome, or nil when the board is over.
 func (c *calls) do(run func() (string, error)) *call {
 	c.mu.Lock()

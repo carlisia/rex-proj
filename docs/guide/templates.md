@@ -11,13 +11,17 @@ description: What a checkpoint looks like, and how to start a project from a tem
 You start every trip with the same packing list. Put the list in a folder of templates, and copy it into each new project:
 
 ```sh
-cp ~/templates/packing.md "$(proj new Trip to Lisbon)/"
+cp ~/templates/packing.md \
+  "$(proj new --category personal Trip to Lisbon)/"
 ```
+
+If you have no categories, leave out `--category personal`.
 
 To copy a whole folder of files:
 
 ```sh
-cp -R ~/templates/trip/. "$(proj new Trip to Lisbon)/"
+cp -R ~/templates/trip/. \
+  "$(proj new --category personal Trip to Lisbon)/"
 ```
 
 ## A checkpoint
@@ -119,7 +123,7 @@ What to paste into a fresh session to go on with the work.
 
 ### `log.md`
 
-What got done, by year, month and day, with the newest first. It's always in the project's folder, and a checkpoint only adds to it.
+What got done, by year, month and day, with the newest first. It's always in the project's folder. A checkpoint and [`/rex-proj-vantage write-log`](skill.md#log-your-day-and-write-your-standup) only add to it.
 
 ```markdown
 # Log
@@ -136,5 +140,5 @@ What got done, by year, month and day, with the newest first. It's always in the
 ## Make it your own
 
 - **Add a part:** write a heading of your own in any of these files. The next checkpoint keeps it.
-- **Keep these headings:** the recipes in [Scripting](scripting.md) look for them by name.
-- **Write one by hand:** you don't need the skill. `proj open 26 --fresh` starts a session that reads the project's `README.md` first, whoever wrote it.
+- **Keep these headings:** [`proj next`, `proj log` and `proj standup`](commands.md#your-notes) look for them by name, and so do the recipes in [Scripting](scripting.md).
+- **Write one by hand:** you don't need the `/rex-proj-checkpoint` skill. `proj open 26 --fresh` starts a session that reads the project's `README.md` first, whoever wrote it.

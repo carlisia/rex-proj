@@ -641,7 +641,7 @@ func (m model) question(s session, note string, width int) (rows [][]span, messa
 	if note != "" {
 		lead = []span{{note + " ", m.muted()}}
 	}
-	asks, band := s.asks(), m.mix(m.ink(gray), codeShare)
+	asks, band := s.asks(), m.mix(m.ink(gray))
 	message = s.did.Said
 	if asks == "" {
 		return nil, message

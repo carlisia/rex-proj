@@ -16,7 +16,7 @@ The primary user is a project-first terminal user: someone who keeps their work 
 
 rex-proj solves two tensions at once. **Keep your head:** stop anytime, because the decisions are kept. **Keep your speed:** move between many parallel sessions, because the ones that need you come first. Without it a person gets one by giving up the other.
 
-It lets a person stop work anytime and go on with it later, also months later and after its session is gone. It keeps what was decided, why, and what was ruled out, which a saved conversation buries under its wrong turns. It is a whole system: a folder for each project, the `/rex-proj-checkpoint` skill that writes the checkpoint into it, the `proj` command, and the board that shows the projects and their open sessions. It succeeds when a project can be found, and its work continued from what was settled, without searching through tabs or old conversations.
+It lets a person stop work anytime and go on with it later, also months later and after its session is gone. It keeps what was decided, why, and what was ruled out, which a saved conversation buries under its wrong turns. It is a whole system: a folder for each project, the `/rex-proj-checkpoint` skill that writes the checkpoint into it, the `/rex-proj-vantage` skill that has Claude answer from all of them, the `proj` command, and the board that shows the projects and their open sessions. It succeeds when a project can be found, and its work continued from what was settled, without searching through tabs or old conversations.
 
 ## Positioning
 
@@ -39,7 +39,7 @@ A project is a plain numbered folder that remembers its Claude Code session. In 
 
 ## Brand Commitments
 
-- rex-proj is the whole system, the repository and the site. `proj` is the command, and `/rex-proj-checkpoint` is the skill. On the board and the site, text that tells someone to run `proj` calls it a CLI command, so that nobody takes it for the skill.
+- rex-proj is the whole system, the repository and the site. `proj` is the command, and `/rex-proj-checkpoint` and `/rex-proj-vantage` are the skills. On the board and the site, text that tells someone to run `proj` calls it a CLI command, so that nobody takes it for a skill.
 - The site stays recognizably part of grokkingtech.io, with its wordmark and shared identity.
 
 ## Evidence on Hand

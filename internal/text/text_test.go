@@ -22,3 +22,12 @@ func TestOneLine(t *testing.T) {
 		}
 	}
 }
+
+// Obeyed finds in any character what Shown leaves out.
+func TestObeyedIsWhatShownLeavesOut(t *testing.T) {
+	for r := range rune(0x110000) {
+		if got, want := Obeyed(r), Shown(string(r)) == ""; got != want {
+			t.Errorf("Obeyed(%U) = %v, want %v", r, got, want)
+		}
+	}
+}

@@ -57,6 +57,11 @@ func newSaver(root string, find func() (map[string]sessions.OpenSession, error))
 // error is why the session cannot be sent /rex-proj-checkpoint now.
 func (s saver) unsaved(on sessions.OpenSession, p project.Project) (bool, error) {
 	if at, readme, err := claude.LastRecord(on.Claude); err == nil && readme != "" && p.Checkpoint != "" && project.Same(filepath.Dir(readme), p.Dir) {
+		// The last message of the user is near the end of a transcript, and the record can be
+		// far before it.
+		if sent, err := claude.LastSent(on.Claude); err == nil && !sent.Before(at) {
+			return true, s.takes(context.Background(), on, p)
+		}
 		since, err := claude.WhatCameAfter(on.Claude, at)
 		_, gone := os.Stat(p.Checkpoint)
 		if err == nil && gone == nil && since.Ended && since.Sent == 0 && !since.More && !since.Interrupted {

@@ -30,7 +30,7 @@ On a session without a project, press `P`. The board asks for a title, filled in
 
 This doesn't save a checkpoint. To save one, type `/rex-proj-checkpoint` in the session.
 
-To link the session to a project you already have, run `proj record NUMBER` in the session.
+To link the session to a project you already have, run `proj record NUMBER` in the session. That doesn't save a checkpoint either.
 
 If you just started the session, send it a message first. Claude Code saves a session at its first message, and there's nothing to link before that.
 

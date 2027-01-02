@@ -35,26 +35,31 @@ func recordCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
+			path := "" // the folder that the argument names, unless it is a number or words
 			if len(args) == 1 && isPath(args[0]) {
-				if err := there(args[0]); err != nil {
+				path = folder(args[0])
+				if err := there(path); err != nil {
 					return err
 				}
 			}
 			if session == "" {
 				// A checkpoint needs no session, so a plain terminal can set one.
-				if len(args) == 1 && isPath(args[0]) {
-					p, err := project.SetCheckpoint(root, folder(args[0]))
+				if path != "" {
+					p, err := project.SetCheckpoint(root, path)
 					if err == nil {
 						fmt.Fprintf(cmd.OutOrStdout(), "%s starts fresh from the checkpoint %s; its session is as it was\n", p.FullName(), p.Checkpoint)
-						compared(cmd.OutOrStdout(), folder(args[0]), "")
+						compared(cmd.OutOrStdout(), path, "")
 					}
 					return err
 				}
-				return fmt.Errorf("no session here: in the Claude Code session to record, type \"! proj %s\" or have Claude run it; or pass --session",
-					strings.Join(append([]string{"record"}, args...), " "))
+				command := "record"
+				for _, arg := range args {
+					command += " " + quoted(arg)
+				}
+				return fmt.Errorf("no session here: in the Claude Code session to record, type \"! proj %s\" or have Claude run it; or pass --session", command)
 			}
 			if session == "none" {
-				return unlink(cmd, args)
+				return unlink(cmd, root, args)
 			}
 			if strings.ContainsAny(session, `/\`) {
 				return fmt.Errorf("%q is a path, and a session ID has none; give the ID alone", session)
@@ -74,7 +79,7 @@ func recordCmd() *cobra.Command {
 			}
 			var readme string
 			var p project.Project // as it was before
-			if len(args) != 1 || !isPath(args[0]) {
+			if path == "" {
 				if p, err = choose(cmd.InOrStdin(), cmd.ErrOrStderr(), args); err != nil {
 					return err
 				}
@@ -82,13 +87,16 @@ func recordCmd() *cobra.Command {
 					return err
 				}
 			} else {
-				if p, err = project.Load(folder(args[0])); err != nil {
+				if err = project.NotHome(root, path); err != nil {
+					return err
+				}
+				if p, err = project.Load(path); err != nil {
 					return err
 				}
 				if p, err = project.Containing(p); err != nil {
 					return err
 				}
-				if readme, err = project.Record(root, folder(args[0]), session, cwd, resumable); err != nil {
+				if readme, err = project.Record(root, path, session, cwd, resumable); err != nil {
 					return err
 				}
 			}
@@ -102,9 +110,13 @@ func recordCmd() *cobra.Command {
 				}
 			}
 			fmt.Fprintf(cmd.OutOrStdout(), "recorded session %s (%s) in %s\n", session, text.Shown(cwd), readme)
+			if path == "" && p.Checkpoint != "" {
+				// The board tells a link from a checkpoint by this line, right below the record.
+				fmt.Fprintln(cmd.OutOrStdout(), "its checkpoint is as it was")
+			}
 			describe(cmd.OutOrStdout(), root, filepath.Dir(readme))
-			if len(args) == 1 && isPath(args[0]) {
-				compared(cmd.OutOrStdout(), folder(args[0]), session)
+			if path != "" {
+				compared(cmd.OutOrStdout(), path, session)
 			}
 			return nil
 		},
@@ -118,8 +130,8 @@ func recordCmd() *cobra.Command {
 	return cmd
 }
 
-// unlink leaves the project that the arguments name without a session.
-func unlink(cmd *cobra.Command, args []string) error {
+// unlink leaves the project that the arguments name without a session, and says how to take that back.
+func unlink(cmd *cobra.Command, root string, args []string) error {
 	if len(args) == 1 {
 		args = []string{folder(args[0])}
 	}
@@ -134,6 +146,7 @@ func unlink(cmd *cobra.Command, args []string) error {
 	if p, err = project.Containing(p); err != nil {
 		return err
 	}
+	back := wayBack(root, p)
 	if p.Session != "" {
 		if err := p.ClearSession(); err != nil {
 			return err
@@ -144,9 +157,12 @@ func unlink(cmd *cobra.Command, args []string) error {
 	}
 	if p.Session != "" {
 		fmt.Fprintf(cmd.OutOrStdout(), "%s now resumes session %s, the last one under Sessions in its README.md\n", p.FullName(), p.Session)
-		return nil
+	} else {
+		fmt.Fprintf(cmd.OutOrStdout(), "%s has no session now\n", p.FullName())
 	}
-	fmt.Fprintf(cmd.OutOrStdout(), "%s has no session now\n", p.FullName())
+	if back != "" {
+		fmt.Fprintln(cmd.OutOrStdout(), back)
+	}
 	return nil
 }
 
@@ -162,6 +178,9 @@ func describe(out io.Writer, root, dir string) {
 		checkpoint = rel
 	}
 	fmt.Fprintf(out, "%s: status %s, checkpoint %s\n", p.FullName(), p.Status, checkpoint)
+	if p.Numbered() && p.Archived() {
+		fmt.Fprintf(out, "it is archived, so it is not on the board; to have it there, run: proj unarchive %s\n", quoted(p.FullName()))
+	}
 	project.WaitForCloud(false)
 	defer project.WaitForCloud(true)
 	all, err := project.Find(root, nil)

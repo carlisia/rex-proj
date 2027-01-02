@@ -494,6 +494,7 @@ func (m *model) closed(msg closedMsg) {
 	case msg.closed:
 		m.report(msg.of.text, nil)
 	case !waits:
+		m.calls.shown(msg.of)
 		return
 	case msg.tab.cancel == nil:
 		m.report(msg.of.text, msg.of.err)

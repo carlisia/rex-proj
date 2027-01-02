@@ -288,7 +288,9 @@ func (m model) letGo(x, y int) (model, tea.Cmd) {
 		on, _ = b.cardKey(x, y)
 	}
 	m.copying = nil
-	m.hush()
+	if c == nil {
+		m.hush() // the press on a card did, and brought up what was hidden or covered until then
+	}
 	m.aimed = aim{}
 	switch {
 	case on != "" && on == was.key:
